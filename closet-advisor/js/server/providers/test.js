@@ -69,7 +69,7 @@ export function createTestProviders(overrides = {}) {
  * the call's arguments (it may return a promise); a call with no response configured answers
  * 'unavailable'. With live: false it behaves like no local server. `calls` records every call,
  * so a test can check that nothing reached the provider.
- * @param {{ live?: boolean, photoEngine?: 'claude'|'local'|'bing', lookup?: any, search?: any, searchImage?: any, fetchImage?: any }} [responses]
+ * @param {{ live?: boolean, photoEngine?: 'google'|'claude'|'local'|'bing', lookup?: any, search?: any, searchImage?: any, fetchImage?: any }} [responses]
  */
 export function fakeWebProvider(responses = {}) {
   const live = responses.live ?? true;

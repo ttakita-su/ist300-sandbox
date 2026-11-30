@@ -40,7 +40,9 @@ export async function startClient() {
     db = createMemoryDb();
     storage = 'memory';
   }
-  server = createApi({ db, providers: createBrowserProviders() });
+  // Demo accounts start empty; ?samples in the address gives them sample items on first load.
+  const sampleItems = new URLSearchParams(location.search).has('samples');
+  server = createApi({ db, providers: createBrowserProviders(), config: { sampleItems } });
   await server.initialize();
   if (token) {
     try {

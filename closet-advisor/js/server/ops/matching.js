@@ -207,6 +207,24 @@ function cleanTexts(texts, now) {
     }));
 }
 
+const WEB_STEPS = ['preparing', 'naming', 'searching'];
+const PHOTO_ENGINES = ['google', 'claude', 'local', 'bing'];
+
+/**
+ * A photo search step as the provider reported it, reduced to what the screen shows:
+ * { step: 'preparing'|'naming'|'searching', engine, query, matches? } (query: the name being
+ * searched, once known; matches: pages Google found showing the photo), or null for anything else.
+ * @param {any} step
+ */
+export function webProgressStep(step) {
+  if (!step || !WEB_STEPS.includes(step.step)) return null;
+  const engine = PHOTO_ENGINES.includes(step.engine) ? step.engine : null;
+  const query = typeof step.query === 'string' ? step.query.replace(/\s+/g, ' ').trim().slice(0, 200) || null : null;
+  const progress = { step: step.step, engine, query };
+  // Reverse image search: how many pages show the photo.
+  return Number.isInteger(step.matches) && step.matches >= 0 && step.matches <= 100 ? { ...progress, matches: step.matches } : progress;
+}
+
 /** What screens get: the job plus product and version views for every candidate. */
 export function jobView(catalog, job, now) {
   const { runId: _run, ...rest } = job;
@@ -214,6 +232,7 @@ export function jobView(catalog, job, now) {
     ...rest,
     // Jobs from before online store search have no field at all.
     web: job.web ?? null,
+    webProgress: job.webProgress ?? null,
     maxAttempts: MAX_ATTEMPTS,
     canRetry: (job.status === 'error' || job.status === 'timeout') && job.attempts < MAX_ATTEMPTS,
   };
@@ -631,7 +650,7 @@ export const ops = {
    * already re-encoded without EXIF, cropped to the part the person framed and rotated as they
    * rotated it (job.crop is passed as `crop`, its rotation also as `rotate`).
    * args: { jobId, idempotencyKey } -> MatchJobView, with job.web =
-   *   { status: 'ok'|'no_match'|'not_connected'|'blocked'|'unavailable', engine ('claude'|'local'|'bing'),
+   *   { status: 'ok'|'no_match'|'not_connected'|'blocked'|'unavailable', engine ('google'|'claude'|'local'|'bing'),
    *     query (what it recognized), shopping: [Listing & { draft }], results: [WebResult], reason, searchedAt }
    * Rate limit 'web', charged only once the photo is about to be sent. Idempotent, but a result
    * whose job.web.status is not 'ok' or 'no_match' isn't kept under the key, so a retry after a
@@ -654,17 +673,28 @@ export const ops = {
       if (!photo?.blob || photo.userId !== ctx.actor.id || photo.kind === 'web') throw new ApiError('not_found', 'The photo for this match is no longer available. Take or choose the photo again.');
       ctx.rateLimit();
 
-      const timeoutMs = Number(await ctx.config.get('webSearchTimeoutMs')) || 45000;
+      const timeoutMs = Number(await ctx.config.get('webSearchTimeoutMs')) || 85000;
       const web = ctx.providers.web ?? notConnectedWeb;
+      // Each step the provider reports goes on the job as webProgress, for the screen to poll;
+      // a step reported after the search ended is dropped.
+      let searching = true;
+      let lastStep = Promise.resolve();
+      const onProgress = (step) => {
+        const progress = webProgressStep(step);
+        if (!searching || !progress) return;
+        lastStep = lastStep.then(() => updateJob(ctx.db, job.id, (j) => (searching ? { ...j, webProgress: progress } : null))).catch(() => {});
+      };
       let out;
       try {
-        out = await withTimeout(Promise.resolve(web.searchImage({ blob: photo.blob, rotate: job.crop?.rotate ?? 0, crop: job.crop ?? null })), timeoutMs, WEB_TIMEOUT);
+        out = await withTimeout(Promise.resolve(web.searchImage({ blob: photo.blob, rotate: job.crop?.rotate ?? 0, crop: job.crop ?? null, onProgress })), timeoutMs, WEB_TIMEOUT);
       } catch (error) {
         out = { status: 'unavailable', reason: error?.code === 'timeout' ? WEB_TIMEOUT : null };
       }
+      searching = false;
+      await lastStep;
       const now = ctx.now();
       const result = photoSearchResult(out, { category: job.category, now });
-      const saved = await updateJob(ctx.db, job.id, (j) => ({ ...j, web: result, updatedAt: iso(now) }));
+      const saved = await updateJob(ctx.db, job.id, (j) => ({ ...j, web: result, webProgress: null, updatedAt: iso(now) }));
       if (!saved) throw notFound('That match');
       await ctx.metric('web_search', { status: result.status, kind: 'photo', shopping: result.shopping.length, results: result.results.length });
       return jobView(await ctx.catalog(), saved, now);

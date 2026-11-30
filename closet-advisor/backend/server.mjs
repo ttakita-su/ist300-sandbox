@@ -17,6 +17,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createClaudeVision, visionConfigFrom } from './claude-vision.mjs';
+import { createGoogleVision, googleVisionConfigFrom } from './google-vision.mjs';
 import { createLocalVision, localVisionConfigFrom } from './local-vision.mjs';
 import { createUpstream } from './net.mjs';
 import { createApiHandler } from './routes.mjs';
@@ -107,6 +108,9 @@ export function allowedHostsFor(host, port) {
  * @returns {ReturnType<typeof createClaudeVision> | ReturnType<typeof createLocalVision> | null}
  */
 export function photoVisionFrom(env) {
+  // Google first: it is the one that searches by the photo itself (reverse image search).
+  const google = googleVisionConfigFrom(env);
+  if (google) return createGoogleVision(google);
   const claude = visionConfigFrom(env);
   if (claude) return createClaudeVision(claude);
   const local = localVisionConfigFrom(env);
@@ -232,7 +236,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.log(`Rotation is running at ${url}`);
       console.log('Live web lookups are on: product links and Bing search are fetched from this computer.');
       const onNetwork = !['127.0.0.1', 'localhost', '::1'].includes(host);
-      if (vision?.engine === 'claude') {
+      if (vision?.engine === 'google') {
+        console.log('Photo search is on: Google Cloud Vision does a reverse image search when someone presses its search button, and Bing is searched for what it matched.');
+        if (onNetwork) {
+          console.log('Anyone on your network who can reach this server can run photo searches billed to your Google key (up to 60 an hour). Start it with GOOGLE_VISION_API_KEY= to turn that off.');
+        }
+      } else if (vision?.engine === 'claude') {
         console.log(`Photo search is on: photos go to Claude (${vision.model}) only when someone presses its search button.`);
         if (onNetwork) {
           console.log('Anyone on your network who can reach this server can run photo searches billed to your Anthropic key (up to 60 an hour). Start it with ANTHROPIC_API_KEY= to turn that off.');

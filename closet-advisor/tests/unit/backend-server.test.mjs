@@ -124,6 +124,44 @@ test('POST /api/lens with Claude: when Bing fails after Claude named it, the ans
   }
 });
 
+test('POST /api/lens/name: the photo engine names the photo without searching, and /api/lens then reuses that name', async () => {
+  let identified = 0;
+  const vision = { engine: 'claude', model: 'claude-haiku-5-5', identify: async (bytes) => ((identified += 1), bytes.at(-1) === 7 ? { ok: false, status: 'no_match' } : { ok: true, query: 'Court Classic White', brand: 'Court', name: 'Classic', color: 'White', kind: 'sneaker' }) };
+  const bingUpstream = fixtureUpstream();
+  const server = await startAppServer({ port: 0, upstream: bingUpstream, vision });
+  const post = (path, body, engine = 'claude') => send({ method: 'POST', path, port: server.port, headers: { 'Content-Type': 'image/jpeg', 'X-Rotation': '1', 'X-Rotation-Photo-Engine': engine }, body });
+  try {
+    const photo = fixtureImage('/court-classic-white.jpg');
+    const named = await post('/api/lens/name', photo);
+    assert.equal(named.status, 200);
+    assert.deepEqual(named.json, { status: 'named', engine: 'claude', query: 'Court Classic White' });
+    assert.equal(bingUpstream.requests.some((r) => /bing\.com/.test(r.url)), false, 'naming alone searches nothing');
+
+    const found = await post('/api/lens', photo);
+    assert.equal(found.json.status, 'ok');
+    assert.equal(found.json.query, 'Court Classic White');
+    assert.equal(identified, 1, 'the search reused the name instead of sending the photo again');
+
+    const none = await post('/api/lens/name', Buffer.concat([photo, Buffer.from([7])]));
+    assert.equal(none.json.status, 'no_match');
+    assert.match(none.json.reason, /^Claude couldn't name/);
+
+    const stale = await post('/api/lens/name', Buffer.concat([photo, Buffer.from([1])]), 'bing');
+    assert.equal(stale.status, 409, 'a page that told the person Bing gets the photo is refused');
+    assert.equal(identified, 2);
+  } finally {
+    await server.close();
+  }
+
+  const bingOnly = await startAppServer({ port: 0, upstream: fixtureUpstream() });
+  try {
+    const res = await send({ method: 'POST', path: '/api/lens/name', port: bingOnly.port, headers: { 'Content-Type': 'image/jpeg', 'X-Rotation': '1' }, body: fixtureImage('/court-classic-white.jpg') });
+    assert.equal(res.status, 404, 'without a photo engine there is no separate naming step');
+  } finally {
+    await bingOnly.close();
+  }
+});
+
 test('POST /api/lens with Claude: a refused key or a missing SDK says what to fix, as a sentence', async () => {
   const failing = (code) => ({ model: 'claude-opus-5-5', identify: async () => ({ ok: false, status: 'unavailable', code }) });
   for (const [code, words] of [['key', /ANTHROPIC_API_KEY/], ['sdk_missing', /npm install/], ['local_limit', /60 photos/], ['rejected', /billing/], ['model', /ANTHROPIC_PHOTO_MODEL/], ['bad_response', /couldn't be read/]]) {
@@ -203,6 +241,64 @@ test('the photo engine: Claude with ANTHROPIC_API_KEY, else the local model with
   assert.equal(local.model, 'qwen3-vl:8b-instruct');
   const claude = photoVisionFrom({ ANTHROPIC_API_KEY: 'sk-ant-test-not-a-real-key', OLLAMA_PHOTO_MODEL: 'qwen3-vl:8b-instruct' });
   assert.equal(claude.engine, 'claude', 'a Claude key wins');
+  const google = photoVisionFrom({ GOOGLE_VISION_API_KEY: 'AIza-test-not-a-real-key', ANTHROPIC_API_KEY: 'sk-ant-test-not-a-real-key', OLLAMA_PHOTO_MODEL: 'qwen3-vl:8b-instruct' });
+  assert.equal(google.engine, 'google', 'a Google Vision key wins: it is the reverse image search');
+});
+
+test('POST /api/lens with Google: pages with a matching image come first, then Bing results for its best guess; status says google', async () => {
+  const pages = [{ id: 'web_1', title: 'Court Classic White | Shop', url: 'https://shop.example/court-classic-white', host: 'shop.example', snippet: 'Shows the same image as your photo.', productPage: true }];
+  const vision = { engine: 'google', model: 'web-detection', identify: async () => ({ ok: true, query: 'court classic white sneaker', brand: null, name: 'court classic white sneaker', color: null, kind: 'other', pages }) };
+  const google = await startAppServer({ port: 0, upstream: fixtureUpstream(), vision });
+  const post = (path) => send({ method: 'POST', path, port: google.port, headers: { 'Content-Type': 'image/jpeg', 'X-Rotation': '1', 'X-Rotation-Photo-Engine': 'google' }, body: fixtureImage('/court-classic-white.jpg') });
+  try {
+    assert.equal((await send({ path: '/api/status.json', port: google.port })).json.engines.photo, 'google');
+    assert.deepEqual((await post('/api/lens/name')).json, { status: 'named', engine: 'google', query: 'court classic white sneaker', matches: 1 });
+    const found = await post('/api/lens');
+    assert.equal(found.json.status, 'ok');
+    assert.equal(found.json.engine, 'google');
+    assert.equal(found.json.results[0].url, 'https://shop.example/court-classic-white', 'the reverse image match leads');
+    assert.equal(found.json.results[1].url, FIXTURE.productUrl, 'then Bing web results for the best guess');
+    assert.deepEqual(found.json.results.map((r) => r.id), found.json.results.map((_, i) => `web_${i + 1}`));
+    assert.equal(found.json.shopping.length, 2);
+  } finally {
+    await google.close();
+  }
+});
+
+test('POST /api/lens with Google: matching pages still show when Bing is down; failures say what to fix', async () => {
+  const pages = [{ id: 'web_1', title: 'Court Classic White | Shop', url: 'https://shop.example/court-classic-white', host: 'shop.example', snippet: 'Shows the same image as your photo.', productPage: true }];
+  const vision = { engine: 'google', identify: async () => ({ ok: true, query: 'court classic white sneaker', kind: 'other', pages }) };
+  const transport = fixtureTransport();
+  transport.send = async () => { throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }); };
+  const server = await startAppServer({ port: 0, upstream: createUpstream({ transport, minIntervalMs: 0 }), vision });
+  const headers = { 'Content-Type': 'image/jpeg', 'X-Rotation': '1', 'X-Rotation-Photo-Engine': 'google' };
+  try {
+    const found = await send({ method: 'POST', path: '/api/lens', port: server.port, headers, body: fixtureImage('/court-classic-white.jpg') });
+    assert.equal(found.json.status, 'ok');
+    assert.deepEqual(found.json.results.map((r) => r.url), ['https://shop.example/court-classic-white']);
+    assert.deepEqual(found.json.shopping, []);
+  } finally {
+    await server.close();
+  }
+  for (const [code, words] of [['key', /GOOGLE_VISION_API_KEY/], ['rejected', /Cloud Vision API.*billing/], ['local_limit', /60 photos/], ['timeout', /too long/]]) {
+    const failing = await startAppServer({ port: 0, upstream: fixtureUpstream(), vision: { engine: 'google', identify: async () => ({ ok: false, status: 'unavailable', code }) } });
+    try {
+      const res = await send({ method: 'POST', path: '/api/lens', port: failing.port, headers, body: fixtureImage('/court-classic-white.jpg') });
+      assert.equal(res.json.status, 'unavailable', code);
+      assert.match(res.json.reason, words, code);
+      assert.match(res.json.reason, SENTENCE, code);
+    } finally {
+      await failing.close();
+    }
+  }
+  const none = await startAppServer({ port: 0, upstream: fixtureUpstream(), vision: { engine: 'google', identify: async () => ({ ok: false, status: 'no_match', code: 'not_found' }) } });
+  try {
+    const res = await send({ method: 'POST', path: '/api/lens', port: none.port, headers, body: fixtureImage('/court-classic-white.jpg') });
+    assert.equal(res.json.status, 'no_match');
+    assert.match(res.json.reason, /^Google couldn't find/);
+  } finally {
+    await none.close();
+  }
 });
 
 before(async () => {
@@ -530,7 +626,7 @@ test('the service worker leaves api/ to the network and uses a new cache name', 
   assert.equal(handled('https://ttakita.example/ist300-sandbox/closet-advisor/js/app.js'), true);
   assert.equal(handled('https://cdn.jsdelivr.net/npm/tesseract.js'), false);
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual(opened, ['rotation-v4']);
+  assert.deepEqual(opened, ['rotation-v5']);
   // Refreshes and the install skip the browser's HTTP cache, so old and new modules can't mix.
   assert.deepEqual(fetchInits.map((init) => init?.cache), ['no-cache']);
   let installed;

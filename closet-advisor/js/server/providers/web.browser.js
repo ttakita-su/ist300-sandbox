@@ -30,9 +30,9 @@ async function readStatus() {
     const response = await fetch(apiUrl('status.json'), { cache: 'no-store', headers: { accept: 'application/json' } });
     if (!response.ok) return { live: false, reason: NOT_CONNECTED };
     const body = await response.json();
-    // Who names the item in a photo: Claude when the server has a key, a model in Ollama on the
-    // server's computer when it has one set up, else Bing visual search.
-    const photoEngine = ['claude', 'local'].includes(body?.engines?.photo) ? body.engines.photo : 'bing';
+    // Who looks at a photo: Google reverse image search or Claude when the server has a key, a
+    // model in Ollama on the server's computer when it has one set up, else Bing visual search.
+    const photoEngine = ['google', 'claude', 'local'].includes(body?.engines?.photo) ? body.engines.photo : 'bing';
     return body?.live === true ? { live: true, reason: null, photoEngine } : { live: false, reason: NOT_CONNECTED };
   } catch {
     return { live: false, reason: NOT_CONNECTED };
@@ -113,7 +113,7 @@ async function jpegFor(blob, crop, rotate) {
 export const webProvider = {
   name: 'web',
 
-  /** Reads ./api/status.json once per page load. @returns {Promise<{ live: boolean, reason: string|null, photoEngine?: 'claude'|'local'|'bing' }>} */
+  /** Reads ./api/status.json once per page load. @returns {Promise<{ live: boolean, reason: string|null, photoEngine?: 'google'|'claude'|'local'|'bing' }>} */
   status() {
     statusOnce ??= readStatus();
     return statusOnce;
@@ -142,12 +142,23 @@ export const webProvider = {
    * searched for the name, or Bing visual search when the server has neither. Only the image bytes are sent: the 768 px processing copy,
    * already re-encoded without EXIF or GPS, cut to the person's crop and rotated as they rotated
    * it (`crop.rotate` wins over `rotate`, which is kept for callers without a crop).
-   * @param {{ blob: Blob, rotate?: number, crop?: { x: number, y: number, w: number, h: number, rotate?: number } | null }} args
+   * With Google, Claude or the local model the photo is named first (./api/lens/name) and `onProgress`
+   * hears the name before Bing is searched for it; the search then reuses that name on the server.
+   * @param {{ blob: Blob, rotate?: number, crop?: { x: number, y: number, w: number, h: number, rotate?: number } | null,
+   *   onProgress?: (step: { step: 'preparing'|'naming'|'searching', engine: string, query?: string|null }) => void }} args
    * @returns {Promise<{ status: 'ok'|'no_match'|'blocked'|'unavailable'|'invalid'|'not_connected', reason, engine?, query?, shopping?, results? }>}
    */
-  async searchImage({ blob, rotate = 0, crop = null } = {}) {
+  async searchImage({ blob, rotate = 0, crop = null, onProgress = () => {} } = {}) {
     const { live, photoEngine } = await webProvider.status();
     if (!live) return { status: 'not_connected', reason: NOT_CONNECTED };
+    const report = (step) => {
+      try {
+        onProgress({ engine: photoEngine, ...step });
+      } catch {
+        // Progress is only for the screen; it never stops the search.
+      }
+    };
+    report({ step: 'preparing' });
     let jpeg;
     try {
       jpeg = await jpegFor(blob, crop, rotate);
@@ -155,7 +166,22 @@ export const webProvider = {
       return { status: 'invalid', reason: PHOTO_FAILED };
     }
     // The engine this page named beside the button: the server refuses the photo if it now differs.
-    const sent = await send('lens', jpeg, { type: 'image/jpeg', timeoutMs: TIMEOUT_MS.lens, headers: { 'x-rotation-photo-engine': photoEngine } });
+    const headers = { 'x-rotation-photo-engine': photoEngine };
+    let query = null;
+    let matches = null;
+    if (photoEngine === 'google' || photoEngine === 'claude' || photoEngine === 'local') {
+      report({ step: 'naming' });
+      const sent = await send('lens/name', jpeg, { type: 'image/jpeg', timeoutMs: TIMEOUT_MS.lens, headers });
+      // A server from before the naming step answers 404: search in one go, as it did.
+      if (sent.failure || sent.response.status !== 404) {
+        const named = await answer(sent, ['named', 'no_match', 'unavailable', 'invalid']);
+        if (named.status !== 'named') return named;
+        query = typeof named.query === 'string' ? named.query : null;
+        matches = Number.isInteger(named.matches) ? named.matches : null;
+      }
+    }
+    report({ step: 'searching', query, ...(matches === null ? {} : { matches }) });
+    const sent = await send('lens', jpeg, { type: 'image/jpeg', timeoutMs: TIMEOUT_MS.lens, headers });
     return answer(sent, ['ok', 'no_match', 'blocked', 'unavailable', 'invalid']);
   },
 

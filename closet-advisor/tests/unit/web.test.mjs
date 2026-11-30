@@ -521,7 +521,7 @@ test('web operations share one hourly limit', async () => {
   assert.match(limited.message, /limit of 2 web searches an hour/);
   assert.ok(limited.details.retryAfterMs > 0);
   assert.deepEqual(RATE_LIMITS.web, { limit: 60, windowMs: 3600000, label: 'web searches' });
-  assert.equal(DEFAULT_CONFIG.webSearchTimeoutMs, 45000);
+  assert.equal(DEFAULT_CONFIG.webSearchTimeoutMs, 85000, "naming (up to 40 s) and the store search (up to 40 s) are two requests");
 });
 
 test('searchWebProducts drafts every listing, leaves results to be opened, and validates the query', async () => {

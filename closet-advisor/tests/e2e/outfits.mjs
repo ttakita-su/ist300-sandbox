@@ -56,7 +56,7 @@ async function openPage(context, user = 'usr_demo_alex') {
     problems.push(`unexpected browser dialog: ${dialog.message()}`);
     dialog.dismiss();
   });
-  await page.goto(`${url}#/welcome`);
+  await page.goto(`${url}?samples#/welcome`);
   await ready(page);
   if (user) await signInAs(page, user);
   return page;

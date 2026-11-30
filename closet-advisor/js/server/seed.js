@@ -12,6 +12,8 @@ export const DEMO_ACCOUNTS = [
     email: 'alex@demo.rotation.example',
     role: 'user',
     blurb: 'Owns white court sneakers, a navy field jacket, grey wool trousers and a steel field watch. Saved olive runners to the wishlist.',
+    // Shown instead of blurb when sample items are off (config.sampleItems).
+    emptyBlurb: 'Starts with an empty collection, ready for your own items. A stylist is assigned.',
   },
   {
     id: 'usr_demo_sam',
@@ -19,6 +21,7 @@ export const DEMO_ACCOUNTS = [
     email: 'sam@demo.rotation.example',
     role: 'user',
     blurb: 'A second collection, so you can check that accounts never see each other’s items.',
+    emptyBlurb: 'A second empty collection, so you can check that accounts never see each other’s items.',
   },
   {
     id: 'usr_demo_jordan',
@@ -115,9 +118,10 @@ function wished({ userId, now, catalog, variantId, reason, intent, desired, targ
 
 /**
  * Creates demo accounts and data when the seed version changes.
- * @param {{ db: any, clock: { now: () => number }, catalog: any, force?: boolean }} env
+ * @param {{ db: any, clock: { now: () => number }, catalog: any, force?: boolean, sampleItems?: boolean }} env
+ *   sampleItems: false leaves the demo shoppers' collections and wishlists empty (profiles stay)
  */
-export async function seedDemo({ db, clock, catalog, force = false }) {
+export async function seedDemo({ db, clock, catalog, force = false, sampleItems = true }) {
   const meta = await db.get('meta', 'demoSeedVersion');
   if (!force && meta?.value === DEMO_SEED_VERSION) return false;
   const now = clock.now();
@@ -198,8 +202,8 @@ export async function seedDemo({ db, clock, catalog, force = false }) {
       }),
     }),
   ];
-  await db.bulkPut('ownedItems', alexItems);
-  await db.bulkPut('wishlistItems', [
+  if (sampleItems) await db.bulkPut('ownedItems', alexItems);
+  if (sampleItems) await db.bulkPut('wishlistItems', [
     wished({
       userId: alex,
       now,
@@ -223,12 +227,12 @@ export async function seedDemo({ db, clock, catalog, force = false }) {
     colorsLiked: ['black', 'charcoal', 'brown'],
     uses: ['work', 'formal'],
   });
-  await db.bulkPut('ownedItems', [
+  if (sampleItems) await db.bulkPut('ownedItems', [
     owned({ userId: sam, now, catalog, variantId: 'arden-field--af38-sl-cr', createdDaysAgo: 50, details: { condition: 'like_new', purchase: { priceMinor: 46500, currency: 'USD', date: '2025-01-15', from: 'Meridian Time' }, notes: 'Anniversary gift.' } }),
     owned({ userId: sam, now, catalog, variantId: 'vela-court-low--black-white', createdDaysAgo: 18, details: { size: { value: '9', system: 'US-M' }, condition: 'good' } }),
     owned({ userId: sam, now, catalog, variantId: 'fieldhouse-wool-trouser--charcoal', createdDaysAgo: 12, details: { size: { value: '32x30', system: 'WAIST-INSEAM' }, condition: 'new' } }),
   ]);
-  await db.bulkPut('wishlistItems', [
+  if (sampleItems) await db.bulkPut('wishlistItems', [
     wished({
       userId: sam,
       now,

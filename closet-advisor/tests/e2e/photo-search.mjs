@@ -118,14 +118,69 @@ try {
   assert.match(await page.locator('[data-preview]').innerText(), /Anthropic's Claude/);
   assert.doesNotMatch(await page.locator('[data-preview]').innerText(), /Microsoft Bing/);
   reply = { ...reply, status: 'ok', engine: 'claude', query: 'Blue Oxford Shirt', reason: null, shopping: [{ id: 'shirt_2', title: 'Blue Oxford Shirt', seller: 'Fixture Store', source: 'bing_shopping', url: 'https://www.bing.com/shop/productdetails?q=blue+shirt&goid=2', imageUrl: null, price: null }], results: [] };
+  // Claude names the photo first; the page shows that label while the stores are searched.
+  let namings = 0;
+  await page.route('**/api/lens/name', async (route) => {
+    namings += 1;
+    await route.fulfill({ json: { status: 'named', engine: reply.engine, query: reply.query, ...(reply.engine === 'google' ? { matches: reply.results.length } : {}) } });
+  });
+  delayed = true;
+  releaseSearch = null;
   await page.locator('[data-photo-search]').click();
+  // On a phone the steps come into view by themselves, without the person scrolling.
+  await page.waitForFunction(() => {
+    const box = document.querySelector('[data-photo-progress] .web-progress')?.getBoundingClientRect();
+    return box && box.top >= 0 && box.bottom <= window.innerHeight;
+  }, null, { timeout: 3000 });
+  const naming = page.locator('[data-web-step="naming"].is-done');
+  await naming.waitFor();
+  assert.match(await naming.innerText(), /Labeled as Blue Oxford Shirt/);
+  assert.match(await page.locator('[data-web-step="searching"].is-active').innerText(), /Searching stores for Blue Oxford Shirt/);
+  assert.match(await page.locator('[data-photo-progress]').innerText(), /Step 3 of 3/);
+  assert.equal(await page.locator('[data-photo-progress] [role="progressbar"]').getAttribute('aria-valuenow'), '83');
+  await page.screenshot({ path: '/tmp/rotation-photo-progress.png', fullPage: true });
+  while (!releaseSearch) await new Promise((resolve) => setTimeout(resolve, 10));
+  delayed = false;
+  releaseSearch();
   await page.waitForSelector('[data-web-listing]');
   assert.equal(posts, beforeClaude + 1);
+  assert.equal(namings, 1);
   const claudePanel = await page.locator('[data-web-panel]').innerText();
-  assert.match(claudePanel, /Possible products for:\s*Blue Oxford Shirt/);
+  assert.match(claudePanel, /Claude labeled this as:\s*Blue Oxford Shirt/);
+  assert.match(claudePanel, /Searched online stores for that name just now and found 1 store listing\./);
   assert.match(claudePanel, /Sends this photo to Anthropic's Claude/);
   assert.equal(await hasHorizontalScroll(page), false);
   await page.screenshot({ path: '/tmp/rotation-claude-photo-results.png', fullPage: true });
+
+  // With a Google Cloud Vision key, the photo gets a reverse image search: the steps say what Google
+  // matched it to, and the pages showing the photo lead the store pages.
+  await page.unroute('**/api/status.json');
+  await page.route('**/api/status.json', (route) => route.fulfill({ json: { live: true, version: 1, engines: { lookup: 'page', search: 'bing', photo: 'google' } } }));
+  await page.reload();
+  await page.waitForSelector('html[data-ready="true"]');
+  const beforeGoogle = posts;
+  await upload();
+  assert.equal(posts, beforeGoogle, 'selecting a photo does not send it to Google');
+  assert.match(await page.locator('[data-preview]').innerText(), /Google for a reverse image search/);
+  reply = { ...reply, engine: 'google', query: 'blue oxford shirt', results: [{ id: 'web_1', title: 'Blue Oxford Shirt | Shop', url: 'https://shop.example/oxford', host: 'shop.example', snippet: 'Shows the same image as your photo.', productPage: true }] };
+  delayed = true;
+  releaseSearch = null;
+  await page.locator('[data-photo-search]').click();
+  const matched = page.locator('[data-web-step="naming"].is-done');
+  await matched.waitFor();
+  assert.match(await matched.innerText(), /Google matched it to blue oxford shirt, and found the image on 1 page/);
+  await page.screenshot({ path: '/tmp/rotation-google-progress.png', fullPage: true });
+  while (!releaseSearch) await new Promise((resolve) => setTimeout(resolve, 10));
+  delayed = false;
+  releaseSearch();
+  await page.waitForSelector('[data-web-result]');
+  const googlePanel = await page.locator('[data-web-panel]').innerText();
+  assert.match(googlePanel, /Google matched this to:\s*blue oxford shirt/);
+  assert.match(googlePanel, /Pages where Google found your photo come first/);
+  assert.match(googlePanel, /Sends this photo to Google Cloud Vision/);
+  assert.equal(await hasHorizontalScroll(page), false);
+  await page.screenshot({ path: '/tmp/rotation-google-results.png', fullPage: true });
+  reply = { ...reply, results: [] };
 
   // With a model in Ollama on the server's computer, the app says the photo goes to no online service.
   await page.unroute('**/api/status.json');
@@ -152,7 +207,7 @@ try {
   assert.equal(posts, beforeLocal + 1);
   assert.equal(shownEngine, 'local', 'the page tells the server where it said the photo goes');
   const localPanel = await page.locator('[data-web-panel]').innerText();
-  assert.match(localPanel, /Possible products for:\s*navy field jacket/);
+  assert.match(localPanel, /The local model labeled this as:\s*navy field jacket/);
   assert.match(localPanel, /Sends this photo to a vision model on the computer running Rotation/);
   assert.equal(await hasHorizontalScroll(page), false);
   await page.screenshot({ path: '/tmp/rotation-local-photo-results.png', fullPage: true });

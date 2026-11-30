@@ -36,7 +36,7 @@ export async function openApp(opts = {}) {
     if (!req.url().includes('cdn.jsdelivr.net')) problems.push(`requestfailed: ${req.url()} ${req.failure()?.errorText}`);
   });
 
-  await page.goto(`${url}#${opts.route ?? '/welcome'}`);
+  await page.goto(`${url}?samples#${opts.route ?? '/welcome'}`);
   await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
   if (opts.user) await signInAs(page, opts.user, opts.route);
 

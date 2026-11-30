@@ -39,6 +39,12 @@ it anywhere. Enter a name, optional clothing brand, type, color/version and main
 **Edit details** on the saved item lets you change these later. Sample photos still offer
 **Try demo matching** to demonstrate the on-device catalog matcher.
 
+The demo shoppers (Alex and Sam) start with empty collections and wishlists, ready for your own
+items. To give them the old sample items (sneakers, a jacket, trousers, a watch and a wish),
+open Rotation with `?samples` before the `#`, for example `http://127.0.0.1:8130/?samples#/welcome`,
+in a browser that hasn't opened that address before, or choose **Reset demo data** in Profile
+while the address has `?samples`. The browser tests run with sample items on.
+
 Engineers: the design contract is [ARCHITECTURE.md](ARCHITECTURE.md). The production plan is
 [docs/PLAN.md](docs/PLAN.md).
 
@@ -53,7 +59,7 @@ Engineers: the design contract is [ARCHITECTURE.md](ARCHITECTURE.md). The produc
 | Outfits (its own tab: build, view, edit and delete named sets of your own items) | Real, kept in this browser like your items. Outfits are never shared with a stylist and are not used for suggestions |
 | Product page lookup (paste a link) | Real, with `npm start` |
 | Search online stores (Bing Shopping and Bing web results) | Real, with `npm start` |
-| Photo search (a model names the item, then Bing Shopping and web search) | Real, with `npm start` and either a vision model in Ollama on this computer (`OLLAMA_PHOTO_MODEL`, free) or an Anthropic API key in `.env`. With neither it falls back to Bing visual search, which currently refuses automated uploads (browser verification), so only Open Bing Visual Search and manual labeling work |
+| Photo search (Google reverse image search, or a model names the item; then Bing Shopping and web search) | Real, with `npm start` and a Google Cloud Vision key (`GOOGLE_VISION_API_KEY`, reverse image search), a vision model in Ollama on this computer (`OLLAMA_PHOTO_MODEL`, free) or an Anthropic API key in `.env`. With neither it falls back to Bing visual search, which currently refuses automated uploads (browser verification), so only Open Bing Visual Search and manual labeling work |
 | Recommendations and offer comparison | Real logic over the demo catalog only. Real products you save are not ranked against real offers |
 
 Real products you save are your own custom items. Rotation never turns them into catalog
@@ -87,6 +93,26 @@ Without `npm start`, Rotation runs in demo mode:
 
 No `npm install` is needed to run the app. `npm install` is only for photo search with Claude
 (the Anthropic SDK) and the browser tests (Playwright).
+
+### Reverse image search with Google
+
+Google Cloud Vision's web detection searches the web by the photo itself: it answers with its best
+guess for the item and the pages that show the same or a similar image. Rotation lists those pages
+first, then searches Bing Shopping and the web for Google's best guess, for listings with prices.
+While it runs, the steps show what Google matched the photo to before the store search.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create or pick a project,
+   turn on the **Cloud Vision API**, and set up billing for the project (Google requires it even
+   for the free allowance of about 1,000 photos a month).
+2. Under **APIs & Services → Credentials**, create an API key. Restricting it to the Cloud Vision
+   API is a good idea.
+3. In `closet-advisor/.env`, add the line `GOOGLE_VISION_API_KEY=` followed by the key. Type or
+   paste it into the file yourself, never into a chat or a commit.
+4. Restart `npm start`. It prints `Photo search is on: Google Cloud Vision does a reverse image
+   search ...`.
+
+The photo goes to Google only when someone presses the search button, and Rotation's server sends
+at most 60 photos an hour. When this key is set it is used instead of Claude and the local model.
 
 ### Free photo search on this computer
 

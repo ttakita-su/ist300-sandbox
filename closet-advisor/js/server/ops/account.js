@@ -16,9 +16,10 @@ export const ops = {
     auth: 'public',
     async run(ctx) {
       const out = [];
+      const samples = Boolean(await ctx.config.get('sampleItems'));
       for (const demo of DEMO_ACCOUNTS) {
         const user = await ctx.db.get('users', demo.id);
-        if (user) out.push({ id: user.id, displayName: user.displayName, role: user.role, blurb: demo.blurb });
+        if (user) out.push({ id: user.id, displayName: user.displayName, role: user.role, blurb: !samples && demo.emptyBlurb ? demo.emptyBlurb : demo.blurb });
       }
       return out;
     },

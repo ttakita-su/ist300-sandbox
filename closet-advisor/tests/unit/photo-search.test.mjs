@@ -66,3 +66,63 @@ test('brandless clothing labels survive a wishlist purchase transfer', async () 
   assert.equal(out.owned.custom.brand, null);
   assert.equal(out.owned.photos.originalId, upload.photoId);
 });
+
+test('a photo search records each step on the job while it runs, then clears it', async () => {
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const web = fakeWebProvider({
+    photoEngine: 'claude',
+    searchImage: async ({ onProgress }) => {
+      onProgress({ step: 'preparing' });
+      onProgress({ step: 'naming', engine: 'claude' });
+      onProgress({ step: 'searching', engine: 'claude', query: 'Court Classic White', extra: 'dropped' });
+      await gate;
+      return { status: 'ok', engine: 'claude', query: 'Court Classic White', shopping: [], results: [] };
+    },
+  });
+  const { api, as } = await createTestEnv({ providers: { web }, config: { providerSimulation: { vision: 'error' } } });
+  const alex = await as(ALEX);
+  const upload = await api.uploadPhoto(alex, { blob: fakeJpeg(), kind: 'original' });
+  const job = await api.createMatchJob(alex, { photoId: upload.photoId, mode: 'online', category: 'sneaker' });
+  assert.equal(job.webProgress ?? null, null);
+
+  const running = api.searchWebForPhoto(alex, { jobId: job.id, idempotencyKey: 'steps' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const midway = await api.getMatchJob(alex, { jobId: job.id });
+  assert.deepEqual(midway.webProgress, { step: 'searching', engine: 'claude', query: 'Court Classic White' });
+
+  release();
+  const done = await running;
+  assert.equal(done.web.status, 'ok');
+  assert.equal(done.webProgress, null);
+  assert.equal((await api.getMatchJob(alex, { jobId: job.id })).webProgress, null);
+});
+
+test('progress steps the provider reports late or malformed are ignored', async () => {
+  let late;
+  const web = fakeWebProvider({
+    searchImage: async ({ onProgress }) => {
+      late = onProgress;
+      onProgress({ step: 'invented' });
+      onProgress(null);
+      return { status: 'no_match', reason: 'No suitable product found.' };
+    },
+  });
+  const { api, as } = await createTestEnv({ providers: { web }, config: { providerSimulation: { vision: 'error' } } });
+  const alex = await as(ALEX);
+  const upload = await api.uploadPhoto(alex, { blob: fakeJpeg(), kind: 'original' });
+  const job = await api.createMatchJob(alex, { photoId: upload.photoId, mode: 'online' });
+  await api.searchWebForPhoto(alex, { jobId: job.id });
+  late({ step: 'naming', engine: 'claude' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal((await api.getMatchJob(alex, { jobId: job.id })).webProgress, null);
+});
+
+test('Google reverse image search is a photo engine the app reports and tracks', async () => {
+  const { webProgressStep } = await import('../../js/server/ops/matching.js');
+  const web = fakeWebProvider({ photoEngine: 'google' });
+  const { api, as } = await createTestEnv({ providers: { web } });
+  const status = await api.webStatus(await as(ALEX), {});
+  assert.equal(status.photoEngine, 'google');
+  assert.deepEqual(webProgressStep({ step: 'naming', engine: 'google' }), { step: 'naming', engine: 'google', query: null });
+});

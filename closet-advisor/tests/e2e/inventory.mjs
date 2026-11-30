@@ -58,7 +58,7 @@ async function openPage(context) {
     problems.push(`unexpected browser dialog: ${dialog.message()}`);
     dialog.dismiss();
   });
-  await page.goto(`${url}#/welcome`);
+  await page.goto(`${url}?samples#/welcome`);
   await ready(page);
   return page;
 }

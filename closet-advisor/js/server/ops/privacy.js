@@ -214,7 +214,7 @@ export const ops = {
       await ctx.db.delete('users', user.id);
       if (user.demo) {
         // The seed re-creates the account with its original id and a new analyticsId.
-        await seedDemo({ db: ctx.db, clock: ctx.clock, catalog: await ctx.catalog(), force: true });
+        await seedDemo({ db: ctx.db, clock: ctx.clock, catalog: await ctx.catalog(), force: true, sampleItems: Boolean(await ctx.config.get('sampleItems')) });
         await ctx.metric('demo_reset', {});
         return { ok: true, reset: true, removed };
       }

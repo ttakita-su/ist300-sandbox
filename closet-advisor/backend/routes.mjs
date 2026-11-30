@@ -32,6 +32,8 @@ const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const LOOKUP_BUDGET_MS = 22000;
 const SEARCH_BUDGET_MS = 22000;
 const PHOTO_BUDGET_MS = 36000;
+// Store pages from a photo search: Google's matching pages and Bing's web results together.
+const MAX_PHOTO_RESULTS = 16;
 
 const START_HINT = 'Open Rotation at the address npm start printed, then try again.';
 
@@ -91,6 +93,17 @@ const REASONS = {
     if (code === 'network') return "Claude's API couldn't be reached. Check the internet connection, then try again.";
     if (code === 'http_error') return "Claude's API answered with an error. Try again in a few minutes.";
     return "Claude's answer couldn't be read. Try again, or search by name.";
+  },
+  googleNoMatch: "Google couldn't find anything online that matches this photo. Try a closer photo with the item filling the frame, or search by name.",
+  googleUnavailable(code) {
+    if (code === 'key') return 'Google refused the API key. Check GOOGLE_VISION_API_KEY in closet-advisor/.env, then restart npm start.';
+    if (code === 'rejected') return "Google refused the request. In the Google Cloud console, turn on the Cloud Vision API for the key's project and make sure billing is set up, then try again.";
+    if (code === 'rate_limited') return 'Google is limiting requests from this key. Wait a minute, then try again.';
+    if (code === 'local_limit') return `Rotation has sent ${PHOTOS_PER_HOUR} photos to Google in the last hour, its limit to keep costs down. Try again later, or label the item yourself.`;
+    if (code === 'timeout') return 'Google took too long to answer. Try again in a minute.';
+    if (code === 'network') return "Google's API couldn't be reached. Check the internet connection, then try again.";
+    if (code === 'http_error') return "Google's API answered with an error. Try again in a few minutes.";
+    return "Google's answer couldn't be read. Try again, or search by name.";
   },
   localNoMatch: "The local model couldn't name a sneaker, watch or clothing item in this photo. Try a closer photo with the item filling the frame, or search by name.",
   localUnavailable(code, model) {
@@ -189,8 +202,11 @@ export async function downloadImage(upstream, input) {
   return { ok: true, type, finalUrl: res.url, body: res.body };
 }
 
-/** Why the photo engine named nothing, in its own words: Claude's or the local model's. */
+/** Why the photo engine named nothing, in its own words: Google's, Claude's or the local model's. */
 function namingFailure(vision, named) {
+  if (vision.engine === 'google') {
+    return named.status === 'no_match' ? { status: 'no_match', reason: REASONS.googleNoMatch } : { status: 'unavailable', reason: REASONS.googleUnavailable(named.code) };
+  }
   if (vision.engine === 'local') {
     return named.status === 'no_match' ? { status: 'no_match', reason: REASONS.localNoMatch } : { status: 'unavailable', reason: REASONS.localUnavailable(named.code, vision.model) };
   }
@@ -216,8 +232,15 @@ export async function searchPhotoByName(vision, bing, bytes, mime, { now = Date.
     remember(named);
   }
   const [web, shop] = await Promise.all([bing.webSearch(named.query, { deadline }), bing.shopping(named.query, { deadline })]);
-  if (!web.ok && !shop.ok) return searchFailure([web, shop], { blocked: REASONS.searchBlocked, unavailable: REASONS.searchUnavailable });
-  return { status: 'ok', engine: vision.engine ?? 'claude', query: named.query, shopping: shop.ok ? shop.listings : [], results: web.ok ? web.results : [] };
+  // Google's reverse image search found pages showing the photo: they lead, and still show when Bing fails.
+  const matches = Array.isArray(named.pages) ? named.pages : [];
+  if (!web.ok && !shop.ok && !matches.length) return searchFailure([web, shop], { blocked: REASONS.searchBlocked, unavailable: REASONS.searchUnavailable });
+  const seen = new Set();
+  const results = [...matches, ...(web.ok ? web.results : [])]
+    .filter((r) => !seen.has(r.url) && seen.add(r.url))
+    .slice(0, MAX_PHOTO_RESULTS)
+    .map((r, i) => ({ ...r, id: `web_${i + 1}` }));
+  return { status: 'ok', engine: vision.engine ?? 'claude', query: named.query, shopping: shop.ok ? shop.listings : [], results };
 }
 
 /**
@@ -261,11 +284,28 @@ export function createApiHandler({ upstream, allowedHosts, now = Date.now, visio
     }
   }
 
+  // Naming alone, so the page can show the name before the store search: the name is kept under
+  // the photo's hash, and the /api/lens call that follows searches Bing without asking again.
+  async function photoName(bytes, mime) {
+    const key = createHash('sha256').update(bytes).digest('hex');
+    let named = namedCache.get(key);
+    if (!named) {
+      named = await vision.identify(bytes, mime, { deadline: now() + PHOTO_BUDGET_MS });
+      if (!named.ok) return namingFailure(vision, named);
+      namedCache.set(key, named);
+    }
+    const answer = { status: 'named', engine: vision.engine ?? 'claude', query: named.query };
+    // Reverse image search also says how many pages show the photo.
+    return Array.isArray(named.pages) ? { ...answer, matches: named.pages.length } : answer;
+  }
+
   const routes = {
     '/api/lookup': { body: 'json', run: (args) => lookupProduct(upstream, args.url, { now }) },
     '/api/search': { body: 'json', run: (args) => searchStores(bing, args.query, { now }) },
     '/api/image': { body: 'json', run: (args) => downloadImage(upstream, args.url) },
     '/api/lens': { body: 'photo', run: (bytes, mime) => photoSearch(bytes, mime) },
+    // Bing visual search has no separate naming step.
+    ...(vision ? { '/api/lens/name': { body: 'photo', run: (bytes, mime) => photoName(bytes, mime) } } : {}),
   };
 
   function refusal(req) {

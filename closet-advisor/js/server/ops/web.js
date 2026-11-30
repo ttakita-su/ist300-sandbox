@@ -190,13 +190,13 @@ function imageFailure(out) {
 export const ops = {
   /**
    * Whether real store lookups are on (the local server is running), and who names the item in a
-   * photo search. args: {} -> { live, reason, photoEngine: 'claude'|'local'|'bing'|null }
+   * photo search. args: {} -> { live, reason, photoEngine: 'google'|'claude'|'local'|'bing'|null }
    */
   webStatus: {
     auth: 'user',
     async run(ctx) {
       const status = await ask(() => provider(ctx).status());
-      if (status?.live === true) return { live: true, reason: null, photoEngine: ['claude', 'local'].includes(status.photoEngine) ? status.photoEngine : 'bing' };
+      if (status?.live === true) return { live: true, reason: null, photoEngine: ['google', 'claude', 'local'].includes(status.photoEngine) ? status.photoEngine : 'bing' };
       return { live: false, reason: reasonOr(status, NOT_CONNECTED), photoEngine: null };
     },
   },

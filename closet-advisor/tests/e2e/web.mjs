@@ -50,7 +50,7 @@ async function openPage(base) {
   page.on('request', (req) => {
     if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/lens') lensPosts.push(page.url());
   });
-  await page.goto(`${base}#/welcome`);
+  await page.goto(`${base}?samples#/welcome`);
   await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
   await signInAs(page, 'usr_demo_alex');
   return { context, page };

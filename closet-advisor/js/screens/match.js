@@ -11,7 +11,7 @@ import { renderLabel } from '../engine/samples.js';
 import { backHead, media, label, evidenceList, notice, thumb, field, selectField, demoNote } from '../ui/components.js';
 import { createWithDuplicateCheck, readOwnedDetails, readWish, customItemFields, readCustomItem } from '../ui/item-forms.js';
 import { openCatalogPicker } from '../ui/catalog-picker.js';
-import { IMAGE_NOT_KEPT, bindRemoteImages, keepStoreImage, loadStorePage, openWebSheet, photoEngineCopy, webResultLists } from '../ui/web-product.js';
+import { IMAGE_NOT_KEPT, bindRemoteImages, keepStoreImage, loadStorePage, openWebSheet, photoEngineCopy, searchPhotoWithProgress, webResultLists } from '../ui/web-product.js';
 import { openSheet, toast, toastError, withBusy, showFieldErrors } from '../lib/ui.js';
 
 const RUNNING = ['queued', 'processing'];
@@ -146,6 +146,14 @@ const WEB_PROBLEM = {
   unavailable: () => "The search didn't finish",
 };
 
+/** "2 store listings and 5 store pages", or "nothing" when both lists are empty. */
+function foundCount({ shopping = [], results = [] }) {
+  const parts = [];
+  if (shopping.length) parts.push(`${shopping.length} store ${shopping.length === 1 ? 'listing' : 'listings'}`);
+  if (results.length) parts.push(`${results.length} store ${results.length === 1 ? 'page' : 'pages'}`);
+  return parts.length ? parts.join(' and ') : 'nothing';
+}
+
 /**
  * Online store results for this photo (job.web). Nothing is sent until the person presses the
  * button, which says where the photo goes; reloading shows the last results without searching.
@@ -161,15 +169,15 @@ function webPanel(job, engine) {
     </div>
     ${web && web.status !== 'ok' ? html`<p class="small muted">Choose your photo on Bing's page to search there yourself. You can label this item here if no result fits.</p>` : ''}
     <p class="xsmall muted">${next.sends}</p>
-    <p class="small" data-web-progress role="status"></p>
+    <div data-web-progress></div>
   </div>`;
   let body;
   if (!web) {
     body = html`<p class="small">${next.intro}</p>${action}`;
   } else if (web.status === 'ok') {
     body = html`<div class="stack stack-xs">
-        <p>${job.mode === 'online' ? 'Possible products for:' : `${answered.name} recognized this as:`} <strong>${web.query ?? 'something it could search for'}</strong></p>
-        <p class="small muted">Searched ${fmt.relative(web.searchedAt)}. Choose a result to save it as your own item; the store's image becomes its picture, and your photo is saved with it.</p>
+        <p>${answered.name} ${web.engine === 'bing' ? 'recognized this as' : web.engine === 'google' ? 'matched this to' : 'labeled this as'}: <strong>${web.query ?? 'something it could search for'}</strong></p>
+        <p class="small muted">Searched online stores for that name ${fmt.relative(web.searchedAt)} and found ${foundCount(web)}. Choose a result to save it as your own item; the store's image becomes its picture, and your photo is saved with it.</p>
       </div>
       ${action}
       ${webResultLists(web, { headingLevel: 3, empty: `${answered.name} named it, but no store listings or pages came back. Search again, or search the catalog.` })}`;
@@ -398,12 +406,11 @@ export default [
       const offImages = bindRemoteImages(root);
       ctx.on('click', '[data-web-search]', (event, button) =>
         guard(button, async () => {
-          const status = root.querySelector('[data-web-progress]');
-          if (status) status.textContent = photoEngineCopy(ctx.photoEngine).asking;
+          const host = root.querySelector('[data-web-progress]');
           try {
-            await ctx.api.searchWebForPhoto({ jobId: job.id, idempotencyKey: idempotencyKey() });
+            await searchPhotoWithProgress(ctx.api, { jobId: job.id, idempotencyKey: idempotencyKey(), host, engine: ctx.photoEngine });
           } finally {
-            if (status) status.textContent = '';
+            if (host) render(host, '');
           }
           ctx.refresh();
         }),

@@ -5,7 +5,7 @@ import { idempotencyKey } from '../lib/ids.js';
 import { CATEGORIES, CATEGORY_SINGULAR } from '../data/schema.js';
 import { listSamples, renderSample } from '../engine/samples.js';
 import { backHead, notice, demoNote } from '../ui/components.js';
-import { photoEngineCopy } from '../ui/web-product.js';
+import { photoEngineCopy, revealProgress, searchPhotoWithProgress, webProgressView } from '../ui/web-product.js';
 import { pill } from '../ui/screen-kit.js';
 import { withBusy } from '../lib/ui.js';
 
@@ -30,8 +30,8 @@ function preview(state) {
       <button type="button" class="btn btn-secondary" data-rotate>${icon('rotate')}Rotate</button>
       <button type="button" class="btn btn-ghost" data-clear>Choose another</button>
     </div>
+    <div data-photo-progress></div>
     <p class="xsmall muted">${photoEngineCopy(state.photoEngine).capture}</p>
-    <p class="small" data-photo-progress role="status"></p>
     <div data-capture-error aria-live="assertive"></div>
   </section>`;
 }
@@ -115,7 +115,10 @@ export default [
         const errorHost = host.querySelector('[data-capture-error]');
         render(errorHost, '');
         for (const el of host.querySelectorAll('button')) el.disabled = true;
-        host.querySelector('[data-photo-progress]').textContent = action === 'online' ? 'Searching online for your item. This can take up to half a minute.' : 'Preparing your photo…';
+        const progressHost = host.querySelector('[data-photo-progress]');
+        // A search shows its steps from the start (uploading counts as getting the photo ready).
+        render(progressHost, action === 'online' ? webProgressView(null, state.photoEngine) : html`<p class="small" role="status">Preparing your photo…</p>`);
+        if (action === 'online') revealProgress(progressHost);
         await withBusy(button, async () => {
           try {
             const upload = await ctx.api.uploadPhoto({ blob: state.blob, kind: 'original', idempotencyKey: state.uploadKey });
@@ -130,7 +133,7 @@ export default [
               idempotencyKey: `${state.jobKey}-${action === 'catalog' ? 'catalog' : 'online'}`,
             });
             if (state.disposed) return;
-            if (action === 'online') await ctx.api.searchWebForPhoto({ jobId: job.id, idempotencyKey: state.searchKey });
+            if (action === 'online') await searchPhotoWithProgress(ctx.api, { jobId: job.id, idempotencyKey: state.searchKey, host: progressHost, engine: state.photoEngine });
             if (!state.disposed) ctx.navigate(`/match/${encodeURIComponent(job.id)}${action === 'manual' ? '?manual=1' : ''}`);
           } catch (error) {
             // Upload errors (HEIC, too small, too large, wrong type) are shown as they are.
@@ -139,7 +142,7 @@ export default [
             state.busy = false;
             if (!state.disposed) {
               for (const el of host.querySelectorAll('button')) el.disabled = false;
-              host.querySelector('[data-photo-progress]').textContent = '';
+              render(progressHost, '');
             }
           }
         });

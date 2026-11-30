@@ -30,7 +30,7 @@ export async function createTestEnv(opts = {}) {
     },
   };
   const providers = createTestProviders(opts.providers ?? {});
-  const api = createApi({ db, clock, providers, rateLimits: opts.rateLimits, config: opts.config });
+  const api = createApi({ db, clock, providers, rateLimits: opts.rateLimits, config: { sampleItems: true, ...opts.config } });
   await api.initialize();
   /** Signs in a demo account and returns the call object ({ token }). */
   const as = async (userId) => {

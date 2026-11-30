@@ -25,7 +25,7 @@ try {
   page.on('pageerror', (err) => problems.push(`pageerror: ${err.message} @ ${page.url()}`));
   page.on('requestfailed', (req) => problems.push(`requestfailed: ${req.url()} ${req.failure()?.errorText}`));
 
-  await page.goto(`${url}#/welcome`);
+  await page.goto(`${url}?samples#/welcome`);
   await page.waitForSelector('html[data-ready="true"]', { timeout: 15000 });
   if (shotDir) await page.screenshot({ path: `${shotDir}/welcome.png`, fullPage: true });
 

@@ -25,7 +25,8 @@ import { hydratePhotos } from './hydrate.js';
 import { openSheet, toast, toastError, withBusy, showFieldErrors } from '../lib/ui.js';
 
 /**
- * The words for whoever names the item in a photo: 'claude' (Claude names it, then Bing is
+ * The words for whoever looks at a photo: 'google' (a Google reverse image search finds pages
+ * showing it, then Bing is searched for what it matched), 'claude' (Claude names it, then Bing is
  * searched for the name), 'local' (a vision model in Ollama on the computer running Rotation's
  * server names it, then Bing is searched for the name) or 'bing' (Bing visual search). The local
  * server's status.json says which; null (no local server) gets the Bing words, since the search
@@ -33,6 +34,14 @@ import { openSheet, toast, toastError, withBusy, showFieldErrors } from '../lib/
  * @param {string|null|undefined} engine
  */
 export function photoEngineCopy(engine) {
+  if (engine === 'google') {
+    return {
+      name: 'Google',
+      intro: 'Google can search the web for this photo (a reverse image search) to find pages showing the same item, and Rotation then finds store listings for what it matched, with prices.',
+      sends: "Sends this photo to Google Cloud Vision for a reverse image search, then searches Bing for what Google matched. Rotation's server doesn't keep the photo.",
+      capture: 'Search online sends this photo to Google for a reverse image search, then searches Bing for what it matched. Check the results before saving. Labeling it yourself keeps it on this device.',
+    };
+  }
   if (engine === 'local') {
     // "the computer running Rotation" rather than "this device": from a phone on the same Wi-Fi,
     // the photo does travel to that computer.
@@ -41,7 +50,6 @@ export function photoEngineCopy(engine) {
       intro: "A vision model on the computer running Rotation can name what's in the photo, and Rotation then finds real store listings for that name, with prices.",
       sends: "Sends this photo to a vision model on the computer running Rotation to name the item, then searches Bing for that name. The photo itself goes to no online service.",
       capture: 'Search online names the item with a vision model on the computer running Rotation, then searches Bing for that name; the photo itself goes to no online service. Check the results before saving. Labeling it yourself keeps it on this device.',
-      asking: 'The vision model on the computer running Rotation is looking at your photo. This can take up to half a minute.',
     };
   }
   if (engine === 'claude') {
@@ -50,7 +58,6 @@ export function photoEngineCopy(engine) {
       intro: 'Claude can name what\'s in the photo, and Rotation then finds real store listings for that name, with prices.',
       sends: "Sends this photo to Anthropic's Claude to name the item, then searches Bing for that name. Rotation's server doesn't keep the photo.",
       capture: "Search online sends this photo to Anthropic's Claude to name the item, then searches Bing for that name. Check the results before saving. Labeling it yourself keeps it on this device.",
-      asking: 'Asking Claude about your photo. This can take up to half a minute.',
     };
   }
   return {
@@ -58,8 +65,107 @@ export function photoEngineCopy(engine) {
     intro: "Bing visual search can name what's in the photo and find real store listings for it, with prices.",
     sends: "Sends this photo to Microsoft Bing to recognize it. Rotation's server doesn't keep it.",
     capture: 'Search online sends this photo to Microsoft Bing to find possible products. Check the results before saving. Labeling it yourself keeps it on this device.',
-    asking: 'Asking Bing about your photo. This can take up to half a minute.',
   };
+}
+
+// A photo search's steps in order (job.webProgress.step names the running one). Naming is its
+// own step only when Claude or the local model names the item; Bing visual search does both at once.
+const WEB_STEPS = [
+  { key: 'preparing', todo: () => 'Get your photo ready', active: () => 'Getting your photo ready', done: () => 'Photo ready' },
+  {
+    key: 'naming',
+    // Google searches the web by the photo itself; Claude and the local model label it.
+    todo: (p) => (p.google ? 'Search the web for your photo' : 'Label the item'),
+    active: (p) => (p.google ? 'Google is searching the web for your photo' : `${p.who.name} is labeling your item`),
+    done: (p) => {
+      if (!p.query) return p.google ? 'Searched the web for your photo' : 'Labeled';
+      if (!p.google) return html`Labeled as <strong>${p.query}</strong>`;
+      const pages = p.matches ? ` on ${p.matches} ${p.matches === 1 ? 'page' : 'pages'}` : '';
+      return html`Google matched it to <strong>${p.query}</strong>${pages ? html`, and found the image${pages}` : ''}`;
+    },
+  },
+  {
+    key: 'searching',
+    todo: () => 'Search online stores',
+    active: (p) => (p.query ? html`Searching stores for <strong>${p.query}</strong>` : `${p.who.name} is searching stores for your photo`),
+    done: () => 'Searched online stores',
+  },
+];
+const WEB_WAIT = {
+  naming: { local: 'The model on the computer running Rotation can take up to half a minute.', claude: 'This usually takes a few seconds.', google: 'This usually takes a few seconds.' },
+  searching: 'Bing Shopping and Bing web search, usually a few seconds.',
+};
+
+/**
+ * The progress bar and step list while a photo search runs. `progress` is job.webProgress
+ * ({ step, engine, query }); `engine` is who the search was sent to when no step is known yet.
+ * The bar moves by steps, not by measured time: each step's length isn't known ahead.
+ */
+export function webProgressView(progress, engine) {
+  const using = progress?.engine ?? engine;
+  const who = photoEngineCopy(using);
+  const names = using === 'google' || using === 'claude' || using === 'local';
+  const steps = WEB_STEPS.filter((s) => names || s.key !== 'naming');
+  const at = Math.max(0, steps.findIndex((s) => s.key === (progress?.step ?? 'preparing')));
+  const query = progress?.query ?? null;
+  const words = { who, query, google: using === 'google', matches: Number.isInteger(progress?.matches) ? progress.matches : null };
+  const pct = Math.round(((at + 0.5) / steps.length) * 100);
+  const wait = progress?.step === 'naming' ? WEB_WAIT.naming[using] : progress?.step === 'searching' ? WEB_WAIT.searching : null;
+  return html`<div class="web-progress stack stack-sm" role="status" aria-live="polite">
+    <p class="small"><strong>Step ${at + 1} of ${steps.length}</strong></p>
+    <div class="progress" role="progressbar" aria-label="Photo search progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-valuetext="Step ${at + 1} of ${steps.length}"><span style="width: ${pct}%"></span></div>
+    <ol class="steps">
+      ${steps.map((s, i) => {
+        const state = i < at ? 'is-done' : i === at ? 'is-active' : '';
+        const text = i < at ? s.done(words) : i === at ? s.active(words) : s.todo(words);
+        return html`<li class="${state}" data-web-step="${s.key}"><span class="step-dot" aria-hidden="true">${i < at ? icon('check') : ''}</span><span>${text}</span></li>`;
+      })}
+    </ol>
+    ${wait ? html`<p class="xsmall muted">${wait}</p>` : ''}
+  </div>`;
+}
+
+/**
+ * Scrolls a photo search's progress into view, so on a phone the steps show where the person is
+ * looking rather than below the buttons they just pressed. Smooth unless they asked for less motion.
+ * @param {Element|null} host
+ */
+export function revealProgress(host) {
+  if (!host?.isConnected || typeof host.scrollIntoView !== 'function') return;
+  const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  host.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+}
+
+/**
+ * Runs searchWebForPhoto and shows its progress in `host`: the search records each step on the
+ * match job (webProgress), which is polled until the answer comes. Clearing `host` afterwards is
+ * the caller's (a screen that navigates away needn't).
+ * @param {any} api the client api
+ * @param {{ jobId: string, idempotencyKey: string, host: Element|null, engine: string|null }} args
+ * @returns {Promise<any>} the MatchJobView searchWebForPhoto returned
+ */
+export async function searchPhotoWithProgress(api, { jobId, idempotencyKey, host, engine }) {
+  const show = (progress) => host?.isConnected && render(host, webProgressView(progress, engine));
+  show(null);
+  revealProgress(host);
+  let running = true;
+  (async () => {
+    while (running) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      if (!running) return;
+      try {
+        const next = await api.getMatchJob({ jobId });
+        if (running && next.webProgress) show(next.webProgress);
+      } catch {
+        // The search's own answer reports any problem.
+      }
+    }
+  })();
+  try {
+    return await api.searchWebForPhoto({ jobId, idempotencyKey });
+  } finally {
+    running = false;
+  }
 }
 
 /** Shown after saving when the store's image was asked for but couldn't be kept. */
@@ -180,10 +286,10 @@ function resultRow(result) {
 /**
  * Store listings (Bing Shopping: thumbnail, title, price, seller) and store pages (Bing web
  * results: title, host, snippet). Rows are buttons with data-web-listing / data-web-result ids.
- * @param {{ shopping?: any[], results?: any[] }} lists
+ * @param {{ shopping?: any[], results?: any[], engine?: string|null }} lists engine 'google': its reverse image matches lead the store pages
  * @param {{ headingLevel?: 2|3, empty?: string }} [opts]
  */
-export function webResultLists({ shopping = [], results = [] } = {}, { headingLevel = 2, empty } = {}) {
+export function webResultLists({ shopping = [], results = [], engine = null } = {}, { headingLevel = 2, empty } = {}) {
   if (!shopping.length && !results.length) {
     return html`<p class="muted">${empty ?? 'No store results. Try the brand and model, or a style code.'}</p>`;
   }
@@ -197,7 +303,7 @@ export function webResultLists({ shopping = [], results = [] } = {}, { headingLe
       : ''}
     ${results.length
       ? html`<section class="stack stack-sm">
-          <div class="web-list-head"><${h}>Store pages</${h}><p class="small muted">From Bing web search. Opening one reads the page for its details.</p></div>
+          <div class="web-list-head"><${h}>Store pages</${h}><p class="small muted">${engine === 'google' ? 'Pages where Google found your photo come first, then Bing web search.' : 'From Bing web search.'} Opening one reads the page for its details.</p></div>
           <ul class="list">${results.map(resultRow)}</ul>
         </section>`
       : ''}

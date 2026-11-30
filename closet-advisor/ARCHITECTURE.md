@@ -150,10 +150,11 @@ and prints the address (`--port` / `PORT` choose another). It binds to `127.0.0.
 `--host` (for example `0.0.0.0` for a phone on the same Wi-Fi) binds elsewhere, and the bound
 interface addresses are then added to the allowed `Host` values. It loads `closet-advisor/.env`
 when the file exists (`process.loadEnvFile`; a variable already in the environment wins) and
-reads three more variables, all only for photo search: `ANTHROPIC_API_KEY`, the optional
-`ANTHROPIC_PHOTO_MODEL` (default `claude-opus-5-5`) and `OLLAMA_PHOTO_MODEL`. `photoVisionFrom(env)`
-picks the engine: Claude when there is a key, else the local model when `OLLAMA_PHOTO_MODEL` is
-set, else none (Bing visual search). `startAppServer({ port, host, upstream, vision })` returns
+reads four more variables, all only for photo search: `GOOGLE_VISION_API_KEY`, `ANTHROPIC_API_KEY`,
+the optional `ANTHROPIC_PHOTO_MODEL` (default `claude-opus-5-5`) and `OLLAMA_PHOTO_MODEL`.
+`photoVisionFrom(env)` picks the engine: Google reverse image search when there is a Google key,
+else Claude when there is an Anthropic key, else the local model when `OLLAMA_PHOTO_MODEL` is set,
+else none (Bing visual search). `startAppServer({ port, host, upstream, vision })` returns
 `{ server, port, url, close() }`; tests pass `port: 0`, `upstream: fixtureUpstream()` and, for
 photo search, a `vision` built on a fake SDK or fake fetch.
 
@@ -177,6 +178,23 @@ for 15 minutes apart from the listings: when both Bing searches then fail, the a
 go through the SDK, not `net.mjs`: the host is Anthropic's fixed, authenticated API, not an
 address a person or a page supplied. The key is read once, passed to the SDK client only, and
 never sent to the browser, put in an answer or logged.
+
+**Reverse image search with Google.** With `GOOGLE_VISION_API_KEY` set, `backend/google-vision.mjs`
+sends the photo to Cloud Vision `images:annotate` with `WEB_DETECTION` (the key in the
+`x-goog-api-key` header, never in a URL; at most 60 photos an hour). Its best guess label (else
+its strongest web entity) becomes the search words, and `pagesWithMatchingImages` become API
+WebResults through `webResults()` (tags stripped from titles, unsafe and search-engine links
+dropped, Google's order kept). `searchPhotoByName` lists those pages before Bing's web results
+(deduplicated, at most 16) and still answers `ok` with them when both Bing searches fail.
+`/api/lens/name` adds `matches` (how many pages show the photo) for the progress steps.
+
+**Progress while a photo search runs.** `/api/lens/name` names the photo without searching and
+keeps the name under the photo's hash, so the browser provider (`searchImage`) reports
+`preparing`, `naming`, then `searching` with the name, and the `/api/lens` call that follows
+searches Bing without sending the photo to the engine again. `searchWebForPhoto` writes each step
+to the match job as `webProgress` (`webProgressStep` keeps only step, engine, query and matches;
+steps after the search ends are dropped) and clears it with the result. The photo and match screens
+poll the job and draw `webProgressView` (a step-based bar and step list) from `js/ui/web-product.js`.
 
 **Free photo search on this computer.** Without a key but with `OLLAMA_PHOTO_MODEL` set,
 `/api/lens` asks a vision model in Ollama on the same computer (`backend/local-vision.mjs`) and

@@ -42,8 +42,12 @@ export const DEFAULT_CONFIG = {
   providerSimulation: { vision: 'ok', offers: 'ok', ocr: 'ok' },
   offerFreshnessHours: 24,
   matchTimeoutMs: 15000,
-  // searchWebForPhoto stops waiting after this; the provider's own request limit is 40 s.
-  webSearchTimeoutMs: 45000,
+  // searchWebForPhoto stops waiting after this. Naming the photo and searching for the name are
+  // two requests to the local server, each limited to 40 s by the provider.
+  webSearchTimeoutMs: 85000,
+  // Demo shoppers start with empty collections and wishlists; true gives Alex and Sam their
+  // sample items (the app turns it on with ?samples in the address; the tests turn it on).
+  sampleItems: false,
 };
 
 /**
@@ -187,7 +191,7 @@ export function createApi(deps) {
     const reseeded = await ensureCatalogSeeded(db);
     if (reseeded) invalidateCatalog();
     const { seedDemo } = await import('./seed.js');
-    await seedDemo({ db, clock, catalog: await catalog() });
+    await seedDemo({ db, clock, catalog: await catalog(), sampleItems: Boolean(await config.get('sampleItems')) });
   };
   api.operations = () => Object.keys(defs);
   api.describe = (name) => (defs[name] ? { auth: defs[name].auth, idempotent: Boolean(defs[name].idempotent), rateLimit: defs[name].rateLimit ?? null, module: defs[name].module } : null);
