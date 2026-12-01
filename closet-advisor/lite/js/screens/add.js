@@ -18,6 +18,7 @@ const MAX_PAGES = 8;
 // (the fallback with no vision model) currently asks for browser verification, so Lite doesn't
 // offer the photo search with it.
 const PHOTO_SENDS = {
+  'google-claude': "Sends this photo to Google to find matching items online, and to Anthropic's Claude to name it, then searches Bing Shopping for that name. Rotation doesn't keep a copy.",
   google: "Sends this photo to Google to find matching items online, then searches Bing Shopping for what Google found. Rotation doesn't keep a copy.",
   claude: "Sends this photo to Anthropic's Claude to name the item, then searches Bing Shopping for that name. Rotation doesn't keep a copy.",
   local: "Sends this photo to a vision model on the computer running Rotation to name the item, then searches Bing Shopping for that name. The photo doesn't go to any online service.",

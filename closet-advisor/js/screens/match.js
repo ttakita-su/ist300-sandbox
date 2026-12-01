@@ -176,7 +176,7 @@ function webPanel(job, engine) {
     body = html`<p class="small">${next.intro}</p>${action}`;
   } else if (web.status === 'ok') {
     body = html`<div class="stack stack-xs">
-        <p>${answered.name} ${web.engine === 'bing' ? 'recognized this as' : web.engine === 'google' ? 'matched this to' : 'labeled this as'}: <strong>${web.query ?? 'something it could search for'}</strong></p>
+        <p>${answered.name} ${web.engine === 'bing' ? 'recognized this as' : web.engine === 'google' ? 'matched this to' : web.engine === 'google-claude' ? 'named this' : 'labeled this as'}: <strong>${web.query ?? 'something it could search for'}</strong></p>
         <p class="small muted">Searched online stores for that name ${fmt.relative(web.searchedAt)} and found ${foundCount(web)}. Choose a result to save it as your own item; the store's image becomes its picture, and your photo is saved with it.</p>
       </div>
       ${action}

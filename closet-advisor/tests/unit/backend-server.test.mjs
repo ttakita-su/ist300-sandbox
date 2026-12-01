@@ -242,7 +242,9 @@ test('the photo engine: Claude with ANTHROPIC_API_KEY, else the local model with
   const claude = photoVisionFrom({ ANTHROPIC_API_KEY: 'sk-ant-test-not-a-real-key', OLLAMA_PHOTO_MODEL: 'qwen3-vl:8b-instruct' });
   assert.equal(claude.engine, 'claude', 'a Claude key wins');
   const google = photoVisionFrom({ GOOGLE_VISION_API_KEY: 'AIza-test-not-a-real-key', ANTHROPIC_API_KEY: 'sk-ant-test-not-a-real-key', OLLAMA_PHOTO_MODEL: 'qwen3-vl:8b-instruct' });
-  assert.equal(google.engine, 'google', 'a Google Vision key wins: it is the reverse image search');
+  assert.equal(google.engine, 'google-claude', 'Google and Claude keys together: Google searches by the photo, Claude names it');
+  const googleOnly = photoVisionFrom({ GOOGLE_VISION_API_KEY: 'AIza-test-not-a-real-key', OLLAMA_PHOTO_MODEL: 'qwen3-vl:8b-instruct' });
+  assert.equal(googleOnly.engine, 'google', 'a Google Vision key wins over the local model: it is the reverse image search');
 });
 
 test('POST /api/lens with Google: pages with a matching image come first, then Bing results for its best guess; status says google', async () => {
@@ -704,4 +706,24 @@ test('a lookup answered from the cache reports when the page was really fetched'
   assert.equal(first.page.fetchedAt, '2026-10-15T12:00:00.000Z');
   assert.equal(second.page.fetchedAt, '2026-10-15T12:00:00.000Z', 'not "checked just now" for a 14-minute-old answer');
   assert.equal(cached.requests.filter((r) => r.url === FIXTURE.productUrl).length, 1);
+});
+
+test('Google and Claude together: Claude names the item, Google pages lead, and either alone still answers', async () => {
+  const { createCombinedVision } = await import('../../backend/combined-vision.mjs');
+  const pages = [{ title: 'Court Classic | Fixture', url: 'https://shop.fixture.alt/p/court-classic-white', host: 'shop.fixture.alt' }];
+  const googleOk = { engine: 'google', identify: async () => ({ ok: true, query: 'white sneaker', brand: null, name: 'white sneaker', color: null, kind: 'other', pages }) };
+  const googleNone = { engine: 'google', identify: async () => ({ ok: false, status: 'no_match', code: 'not_found' }) };
+  const claudeOk = { engine: 'claude', model: 'claude-haiku-5-5', identify: async () => ({ ok: true, query: 'Fixture Court Classic white leather sneaker', brand: 'Fixture', name: 'Court Classic', color: 'white', kind: 'sneaker' }) };
+  const claudeDown = { engine: 'claude', model: 'claude-haiku-5-5', identify: async () => { throw new Error('network'); } };
+  const both = createCombinedVision(googleOk, claudeOk);
+  assert.equal(both.engine, 'google-claude');
+  assert.equal(both.model, 'web-detection + claude-haiku-5-5');
+  const named = await both.identify(new Uint8Array([1]), 'image/jpeg');
+  assert.equal(named.query, 'Fixture Court Classic white leather sneaker', "Claude's name is searched");
+  assert.deepEqual(named.pages, pages, "Google's pages come along");
+  assert.equal((await createCombinedVision(googleOk, claudeDown).identify(new Uint8Array([1]), 'image/jpeg')).query, 'white sneaker', "Google's guess when Claude fails");
+  const claudeOnly = await createCombinedVision(googleNone, claudeOk).identify(new Uint8Array([1]), 'image/jpeg');
+  assert.equal(claudeOnly.ok, true);
+  assert.deepEqual(claudeOnly.pages, []);
+  assert.equal((await createCombinedVision(googleNone, claudeDown).identify(new Uint8Array([1]), 'image/jpeg')).ok, false);
 });

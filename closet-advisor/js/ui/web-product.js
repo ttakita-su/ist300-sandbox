@@ -34,6 +34,14 @@ import { openSheet, toast, toastError, withBusy, showFieldErrors } from '../lib/
  * @param {string|null|undefined} engine
  */
 export function photoEngineCopy(engine) {
+  if (engine === 'google-claude') {
+    return {
+      name: 'Google and Claude',
+      intro: "Google can search the web for this photo (a reverse image search) while Anthropic's Claude names the item, and Rotation then finds store listings for that name, with prices.",
+      sends: "Sends this photo to Google Cloud Vision for a reverse image search and to Anthropic's Claude to name the item, then searches Bing for that name. Rotation's server doesn't keep the photo.",
+      capture: "Search online sends this photo to Google for a reverse image search and to Anthropic's Claude to name it, then searches Bing for that name. Check the results before saving. Labeling it yourself keeps it on this device.",
+    };
+  }
   if (engine === 'google') {
     return {
       name: 'Google',
@@ -92,7 +100,7 @@ const WEB_STEPS = [
   },
 ];
 const WEB_WAIT = {
-  naming: { local: 'The model on the computer running Rotation can take up to half a minute.', claude: 'This usually takes a few seconds.', google: 'This usually takes a few seconds.' },
+  naming: { local: 'The model on the computer running Rotation can take up to half a minute.', claude: 'This usually takes a few seconds.', google: 'This usually takes a few seconds.', 'google-claude': 'This usually takes a few seconds.' },
   searching: 'Bing Shopping and Bing web search, usually a few seconds.',
 };
 
@@ -104,11 +112,11 @@ const WEB_WAIT = {
 export function webProgressView(progress, engine) {
   const using = progress?.engine ?? engine;
   const who = photoEngineCopy(using);
-  const names = using === 'google' || using === 'claude' || using === 'local';
+  const names = using === 'google-claude' || using === 'google' || using === 'claude' || using === 'local';
   const steps = WEB_STEPS.filter((s) => names || s.key !== 'naming');
   const at = Math.max(0, steps.findIndex((s) => s.key === (progress?.step ?? 'preparing')));
   const query = progress?.query ?? null;
-  const words = { who, query, google: using === 'google', matches: Number.isInteger(progress?.matches) ? progress.matches : null };
+  const words = { who, query, google: using === 'google' || using === 'google-claude', matches: Number.isInteger(progress?.matches) ? progress.matches : null };
   const pct = Math.round(((at + 0.5) / steps.length) * 100);
   const wait = progress?.step === 'naming' ? WEB_WAIT.naming[using] : progress?.step === 'searching' ? WEB_WAIT.searching : null;
   return html`<div class="web-progress stack stack-sm" role="status" aria-live="polite">
@@ -303,7 +311,7 @@ export function webResultLists({ shopping = [], results = [], engine = null } = 
       : ''}
     ${results.length
       ? html`<section class="stack stack-sm">
-          <div class="web-list-head"><${h}>Store pages</${h}><p class="small muted">${engine === 'google' ? 'Pages where Google found your photo come first, then Bing web search.' : 'From Bing web search.'} Opening one reads the page for its details.</p></div>
+          <div class="web-list-head"><${h}>Store pages</${h}><p class="small muted">${engine === 'google' || engine === 'google-claude' ? 'Pages where Google found your photo come first, then Bing web search.' : 'From Bing web search.'} Opening one reads the page for its details.</p></div>
           <ul class="list">${results.map(resultRow)}</ul>
         </section>`
       : ''}

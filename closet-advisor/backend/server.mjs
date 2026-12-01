@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createClaudeVision, visionConfigFrom } from './claude-vision.mjs';
 import { createGoogleVision, googleVisionConfigFrom } from './google-vision.mjs';
+import { createCombinedVision } from './combined-vision.mjs';
 import { createLocalVision, localVisionConfigFrom } from './local-vision.mjs';
 import { createUpstream } from './net.mjs';
 import { createApiHandler } from './routes.mjs';
@@ -110,10 +111,12 @@ export function allowedHostsFor(host, port) {
  * @returns {ReturnType<typeof createClaudeVision> | ReturnType<typeof createLocalVision> | null}
  */
 export function photoVisionFrom(env) {
-  // Google first: it is the one that searches by the photo itself (reverse image search).
+  // Google first: it is the one that searches by the photo itself (reverse image search). With a
+  // Claude key too, Claude names the item and Google's matching pages lead the results.
   const google = googleVisionConfigFrom(env);
-  if (google) return createGoogleVision(google);
   const claude = visionConfigFrom(env);
+  if (google && claude) return createCombinedVision(createGoogleVision(google), createClaudeVision(claude));
+  if (google) return createGoogleVision(google);
   if (claude) return createClaudeVision(claude);
   const local = localVisionConfigFrom(env);
   return local ? createLocalVision(local) : null;
@@ -243,7 +246,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.log(`Rotation Lite is at ${url}lite/`);
       console.log('Live web lookups are on: product links and Bing search are fetched from this computer.');
       const onNetwork = !['127.0.0.1', 'localhost', '::1'].includes(host);
-      if (vision?.engine === 'google') {
+      if (vision?.engine === 'google-claude') {
+        console.log(`Photo search is on: when someone presses its search button, Google Cloud Vision does a reverse image search and Claude (${vision.model.split(' + ')[1]}) names the item, then Bing Shopping is searched for that name.`);
+        if (onNetwork) {
+          console.log('Anyone on your network who can reach this server can run photo searches billed to your Google and Anthropic keys (up to 60 an hour each).');
+        }
+      } else if (vision?.engine === 'google') {
         console.log('Photo search is on: Google Cloud Vision does a reverse image search when someone presses its search button, and Bing is searched for what it matched.');
         if (onNetwork) {
           console.log('Anyone on your network who can reach this server can run photo searches billed to your Google key (up to 60 an hour). Start it with GOOGLE_VISION_API_KEY= to turn that off.');

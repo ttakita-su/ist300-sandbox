@@ -44,7 +44,7 @@ async function readStatus() {
     const body = await response.json();
     // Who looks at a photo: Google reverse image search or Claude when the server has a key, a
     // model in Ollama on the server's computer when it has one set up, else Bing visual search.
-    const photoEngine = ['google', 'claude', 'local'].includes(body?.engines?.photo) ? body.engines.photo : 'bing';
+    const photoEngine = ['google-claude', 'google', 'claude', 'local'].includes(body?.engines?.photo) ? body.engines.photo : 'bing';
     return body?.live === true ? { live: true, reason: null, photoEngine } : { live: false, reason: NOT_CONNECTED };
   } catch {
     return { live: false, reason: NOT_CONNECTED };
@@ -181,7 +181,7 @@ export const webProvider = {
     const headers = { 'x-rotation-photo-engine': photoEngine };
     let query = null;
     let matches = null;
-    if (photoEngine === 'google' || photoEngine === 'claude' || photoEngine === 'local') {
+    if (photoEngine === 'google-claude' || photoEngine === 'google' || photoEngine === 'claude' || photoEngine === 'local') {
       report({ step: 'naming' });
       const sent = await send('lens/name', jpeg, { type: 'image/jpeg', timeoutMs: TIMEOUT_MS.lens, headers });
       // A server from before the naming step answers 404: search in one go, as it did.
