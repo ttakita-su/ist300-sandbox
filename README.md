@@ -21,6 +21,7 @@ GitHub Pages serves the `main` branch from the repository root, so anything push
 ├── blackjack/       Blackjack 101 — four pages
 ├── ist400-blogsite/ Post-Credits — movie and TV blog template
 ├── closet-advisor/  Rotation — closet and shopping advisor prototype (plus a local Node server)
+│   └── lite/        Rotation Lite — simpler version: no account, add by photo or online search
 ├── prd/             Free Bet trainer PRD as a web page
 ├── docs/            lab write-ups
 └── archive/         old scratch files

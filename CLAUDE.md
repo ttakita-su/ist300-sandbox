@@ -19,7 +19,7 @@ This is Tomoyoshi Takita's sandbox for **IST300 — Prompts to Products** at Syr
 | `free-bet/emulator/` | Browser preview of the extension beside a mock table |
 | `blackjack/` | Blackjack 101: home, rules, strategy, glossary; shared `style.css` |
 | `ist400-blogsite/` | Post-Credits movie and TV blog template; shared `style.css` |
-| `closet-advisor/` | Rotation closet and shopping advisor prototype |
+| `closet-advisor/` | Rotation closet and shopping advisor prototype; `lite/` is Rotation Lite, a simpler no-account version |
 | `PRD.md`, `prd/index.html` | Free Bet product requirements in Markdown and published HTML |
 | `docs/` | Lab backlog, technical architecture, architecture map, stack decision |
 | `archive/` | Historical scratch files |

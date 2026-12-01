@@ -48,6 +48,38 @@ while the address has `?samples`. The browser tests run with sample items on.
 Engineers: the design contract is [ARCHITECTURE.md](ARCHITECTURE.md). The production plan is
 [docs/PLAN.md](docs/PLAN.md).
 
+## Rotation Lite
+
+[Rotation Lite](lite/) is a smaller, simpler version of the app in `lite/`. It keeps only what
+you need to track the clothes you own:
+
+- **No account.** It opens straight to your closet. Everything is saved in your own browser
+  (IndexedDB, in a database of its own), on that device only. **Download a copy** saves a file
+  with your items, photos and outfits; **Delete everything** clears it.
+- **Three tabs:** Closet, Add clothes, and Outfits. There is no Discover, no Wishlist, no
+  "I want it", and no demo catalog, brands, retailers or prices.
+- **Two ways to add clothes:**
+  - **Take a photo:** take or choose a photo, give it a name and a kind (Top, Bottoms, Dress,
+    Outerwear, Shoes, Bag, Accessory, Other) and, if you like, a main color. This works anywhere,
+    without the server. With the server running, **Search online with this photo** can suggest
+    the name; the photo is only sent after you press it, and the screen says where it goes.
+  - **Search online:** type what it is, or paste a link from a store. Pick a result, check the
+    name and kind, and save. The store's picture is downloaded and kept with the item, along
+    with a link back to the store page.
+- **Outfits:** name an outfit and tap two to twelve items. Deleting an item takes it out of its
+  outfits.
+
+Open it at `/lite/` on the address `npm start` prints, for example
+`http://127.0.0.1:8130/lite/`. On GitHub Pages
+(`https://ttakita-su.github.io/ist300-sandbox/closet-advisor/lite/`) or any static server,
+photos and outfits work, and **Search online** says it needs the local server.
+
+Lite reuses the full app's design system (`css/`), photo handling (`js/engine/image.js`), the
+online lookup (`js/server/providers/web.browser.js` and `backend/`) and its title guessing
+(`js/engine/web-guess.js`). Its own code is in `lite/js/`: `model.js` (the rules, tested in
+Node), `store.js` (storage), `media.js`, `views.js`, `app.js` and one file per screen in
+`screens/`.
+
 ## What is real and what is demo
 
 | Part | Status |
@@ -276,8 +308,8 @@ commercial.
 
 | Command | What it covers |
 | --- | --- |
-| `npm test` | Unit tests in Node (`tests/unit/*.test.mjs`): the server layer, matching, recommendations, access rules, and the live-lookup code with fake answers: the backend's request guard (address checks, redirects, size and type limits, block detection, cooldowns, spacing, caching), the product-page extractor, the Bing parsers, Claude photo identification against a fake SDK (the request it sends, its answers, every failure, the hourly cap), the server's request checks, saving web items, and outfits (limits, duplicate names, ownership, the item-delete cascade, export and deletion) |
-| `npm run test:e2e` | Browser checks in Chromium (needs `npm install` once): every route as each role, the photo pipeline, and the real-product flows (a pasted link, an online search and a photo search, each to a saved item, a store that blocks, and demo mode), the closet inventory (the eight D08 checks for adding, listing, editing and deleting your own items, with reloads, two break tests per action and a desktop dark pass), and outfits (create, view, edit and delete with reloads, the D08 break tests, a desktop dark pass, and the database upgrade from version 1) |
+| `npm test` | Unit tests in Node (`tests/unit/*.test.mjs`): Rotation Lite's rules (`lite.test.mjs`), the server layer, matching, recommendations, access rules, and the live-lookup code with fake answers: the backend's request guard (address checks, redirects, size and type limits, block detection, cooldowns, spacing, caching), the product-page extractor, the Bing parsers, Claude photo identification against a fake SDK (the request it sends, its answers, every failure, the hourly cap), the server's request checks, saving web items, and outfits (limits, duplicate names, ownership, the item-delete cascade, export and deletion) |
+| `npm run test:e2e` | Browser checks in Chromium (needs `npm install` once): every route as each role, the photo pipeline, and the real-product flows (a pasted link, an online search and a photo search, each to a saved item, a store that blocks, and demo mode), the closet inventory (the eight D08 checks for adding, listing, editing and deleting your own items, with reloads, two break tests per action and a desktop dark pass), and outfits (create, view, edit and delete with reloads, the D08 break tests, a desktop dark pass, and the database upgrade from version 1), and Rotation Lite (adding by photo and by online search, a reload, editing, the kind filter, outfits, deleting, and the not-connected state) |
 | `npm run eval` | The synthetic matching evaluation; rewrites `docs/evaluation.md` |
 
 **The tests never use the network.** The live-lookup tests run the real server code against

@@ -60,7 +60,7 @@ const TYPES = {
 
 // Only the app itself is served: never node_modules, tests, backend, supabase, docs or dotfiles.
 const TOP_FILES = new Set(['index.html', 'manifest.webmanifest', 'sw.js']);
-const TOP_DIRS = new Set(['css', 'js', 'fonts', 'icons', 'dev']);
+const TOP_DIRS = new Set(['css', 'js', 'fonts', 'icons', 'dev', 'lite']);
 
 /**
  * Maps a request path to a file inside the allowlist, or null. Rejects encoded slashes and
@@ -70,6 +70,8 @@ const TOP_DIRS = new Set(['css', 'js', 'fonts', 'icons', 'dev']);
  */
 export function staticFile(pathname) {
   if (pathname === '/') return join(ROOT, 'index.html');
+  // Rotation Lite is a second app in its own folder.
+  if (pathname === '/lite/') return join(ROOT, 'lite', 'index.html');
   let decoded;
   try {
     decoded = decodeURIComponent(pathname);
@@ -169,7 +171,11 @@ export async function startAppServer({ port = DEFAULT_PORT, host = '127.0.0.1', 
     }
     try {
       if (pathname === '/api' || pathname.startsWith('/api/')) await handleApi(req, res, pathname);
-      else await serveStatic(req, res, pathname);
+      else if (pathname === '/lite') {
+        // The folder's address without its slash: relative links in the page need the slash.
+        res.writeHead(308, { Location: '/lite/', 'Cache-Control': 'no-store' });
+        res.end();
+      } else await serveStatic(req, res, pathname);
     } catch (error) {
       console.error('Rotation server error:', error?.stack ?? error);
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });

@@ -78,6 +78,7 @@ closet-advisor/
                           answers this path itself with { "live": true, ... }
   backend/                the local server (Node 24, zero dependencies; section 2.1)
     server.mjs            startAppServer(): static allowlist + /api; `npm start` runs it
+  lite/                   Rotation Lite, a separate small app (section 2.2)
     routes.mjs            /api handlers and request checks (POST, X-Rotation, Host, Origin)
     net.mjs               createUpstream(): the guarded outbound fetcher (SSRF checks, honest
                           User-Agent, per-host spacing, cache, block detection and cooldown)
@@ -304,6 +305,38 @@ and the server answers 409 without sending the photo anywhere when its engine di
 opened before `npm start` was restarted with or without a key). It sends the 768 px processing
 copy (already re-encoded without EXIF or GPS), rotated as the person rotated it. Metrics carry
 statuses and counts, never URLs, hosts, queries or user ids.
+
+### 2.2 Rotation Lite (`lite/`)
+
+A second, much smaller app for people who only want to keep track of what they own. It shares
+the design system and a few modules with the full app but none of its server layer, accounts,
+catalog, recommendations, wishlist or offers.
+
+- **Shell:** `lite/index.html` loads `css/tokens.css`, `base.css`, `components.css` and
+  `lite/lite.css`, then `lite/js/app.js`: three tabs (Closet, Add clothes, Outfits) and a hash
+  router. Each screen's `render(ctx)` draws into `ctx.main`; `ctx.signal` aborts when the screen
+  changes, and `ctx.live()` guards drawing after an await.
+- **Data:** `lite/js/store.js`, IndexedDB database `rotation-lite` (version 1; stores `items`
+  and `outfits`, keyPath `id`), with an in-memory fallback that the closet warns about. No
+  accounts, no access rules: it is one person's browser.
+  - Item `{ id, name, kind, color, photo: Blob|null, photoFrom: 'camera'|'store'|null,
+    addedBy: 'photo'|'online', link: { url, host, title, priceText }|null, addedAt, updatedAt }`.
+    `kind` is one of `lite/js/model.js` `KINDS`; `color` a pickable name from `js/data/colors.js`.
+  - Outfit `{ id, name, itemIds, createdAt, updatedAt }`, 2–12 items. Deleting an item removes
+    it from every outfit in the same transaction.
+- **Rules:** `lite/js/model.js` is pure and Node-safe: `checkItem`, `checkOutfit`, `guessKind`
+  (title words first, then `web-guess.js`'s category and type), `formFromDraft` and
+  `linkFromDraft` (from `draftFromWeb`), `asStoreLink`, `withoutItem`. Tested in
+  `tests/unit/lite.test.mjs`.
+- **Photos and lookups:** `lite/js/media.js`. Photos go through `validateUploadBlob` and are
+  re-encoded to a JPEG of at most 1600 px (no EXIF). Online search uses `webProvider` from
+  `js/server/providers/web.browser.js`, pointed at the app root with `setApiRoot()` because the
+  page lives one folder down; store pictures are downloaded through `/api/image`, checked with
+  `validateStoreImageBlob` and re-encoded. Result-list thumbnails are hot-linked with
+  `referrerpolicy="no-referrer"`, as in the full app.
+- **Server:** `backend/server.mjs` serves `lite/` from its allowlist, maps `/lite/` to
+  `lite/index.html` and redirects `/lite` to `/lite/` (308).
+- **Tests:** `tests/e2e/lite.mjs` (part of `npm run test:e2e`).
 
 ## 3. Conventions
 

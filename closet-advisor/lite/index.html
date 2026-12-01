@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Rotation Lite: keep track of the clothes you own and the outfits you make. Add clothes with a photo or an online search. No account; everything stays in your browser.">
+  <meta name="theme-color" content="#f1f2ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14162b" media="(prefers-color-scheme: dark)">
+  <title>Rotation Lite</title>
+  <link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../icons/icon-180.png">
+  <link rel="preload" href="../fonts/archivo-latin-wdth.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/base.css">
+  <link rel="stylesheet" href="../css/components.css">
+  <link rel="stylesheet" href="./lite.css">
+  <script>
+    // The same light/dark choice as the full app, applied before first paint.
+    try {
+      var t = localStorage.getItem('rotation.theme');
+      if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+    } catch (e) {}
+  </script>
+  <script type="module" src="./js/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="app">
+    <main id="main" class="screen" tabindex="-1">
+      <noscript>
+        <p>Rotation Lite needs JavaScript to run. It keeps your clothes and photos in this browser.</p>
+      </noscript>
+    </main>
+    <nav class="tabbar" id="tabbar" aria-label="Main"></nav>
+  </div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+</body>
+</html>

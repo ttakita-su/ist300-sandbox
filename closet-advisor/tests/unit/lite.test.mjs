@@ -1,0 +1,127 @@
+// Rotation Lite's rules (lite/js/model.js): kinds, item and outfit checks, store links, drafts.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  KIND_IDS,
+  asStoreLink,
+  checkItem,
+  checkOutfit,
+  formFromDraft,
+  guessKind,
+  kindLabel,
+  kindOne,
+  linkFromDraft,
+  newId,
+  withoutItem,
+} from '../../lite/js/model.js';
+import { draftFromWeb } from '../../js/engine/web-guess.js';
+import { staticFile } from '../../backend/server.mjs';
+
+test('guessKind reads product titles, first match wins', () => {
+  assert.equal(guessKind('Court Classic Low Leather Sneaker, White'), 'shoes');
+  assert.equal(guessKind("Levi's 501 Original Fit Jeans"), 'bottoms');
+  assert.equal(guessKind('Heavyweight Cotton T-Shirt'), 'tops');
+  assert.equal(guessKind('Wool Overcoat in Camel'), 'outerwear');
+  assert.equal(guessKind('Linen Shirt Dress'), 'dresses', 'a shirt dress is a dress');
+  assert.equal(guessKind('Canvas Tote Bag'), 'bags');
+  assert.equal(guessKind('Leather Belt, Brown'), 'accessories');
+  assert.equal(guessKind('Topcoat'), 'outerwear', 'whole words: a topcoat is not a top');
+  assert.equal(guessKind('Mystery item 42'), null);
+  assert.equal(guessKind(null), null);
+});
+
+test('guessKind falls back to the full app guess when the words say nothing', () => {
+  assert.equal(guessKind('Model 2291', { category: 'sneaker' }), 'shoes');
+  assert.equal(guessKind('Model 2291', { category: 'watch' }), 'accessories');
+  assert.equal(guessKind('Model 2291', { category: 'clothing', type: 'chinos' }), 'bottoms');
+  assert.equal(guessKind('Model 2291', { category: 'clothing', type: 'bomber' }), 'outerwear');
+});
+
+test('kind labels', () => {
+  assert.deepEqual(KIND_IDS, ['tops', 'bottoms', 'dresses', 'outerwear', 'shoes', 'bags', 'accessories', 'other']);
+  assert.equal(kindLabel('tops'), 'Tops');
+  assert.equal(kindOne('tops'), 'Top');
+  assert.equal(kindOne('nope'), 'Other');
+});
+
+test('checkItem: name and kind are required; color is optional and must be a known color', () => {
+  const missing = checkItem({ name: '   ', kind: '' });
+  assert.equal(missing.ok, false);
+  assert.deepEqual(Object.keys(missing.errors).sort(), ['kind', 'name']);
+  assert.equal(checkItem({ name: 'x'.repeat(81), kind: 'tops' }).errors.name.includes('80'), true);
+  assert.equal(checkItem({ name: 'Tee', kind: 'hats' }).ok, false, 'unknown kinds are refused');
+  const ok = checkItem({ name: '  Navy   tee ', kind: 'tops', color: 'navy' });
+  assert.deepEqual(ok, { ok: true, value: { name: 'Navy tee', kind: 'tops', color: 'navy' } });
+  assert.equal(checkItem({ name: 'Tee', kind: 'tops', color: 'not-a-color' }).value.color, null);
+});
+
+test('checkOutfit: a name and 2 to 12 existing items, duplicates and unknown ids dropped', () => {
+  const ids = new Set(['a', 'b', 'c']);
+  assert.deepEqual(Object.keys(checkOutfit({ name: '', itemIds: ['a'] }, ids).errors).sort(), ['items', 'name']);
+  assert.equal(checkOutfit({ name: 'Fit', itemIds: ['a', 'a', 'zz'] }, ids).ok, false, 'one real item is not enough');
+  assert.deepEqual(checkOutfit({ name: ' Friday ', itemIds: ['a', 'b', 'b'] }, ids), { ok: true, value: { name: 'Friday', itemIds: ['a', 'b'] } });
+  const many = new Set(Array.from({ length: 13 }, (_, i) => `i${i}`));
+  assert.match(checkOutfit({ name: 'Big', itemIds: [...many] }, many).errors.items, /up to 12/);
+});
+
+test('asStoreLink tells a pasted store address from search words', () => {
+  assert.equal(asStoreLink('https://shop.example.com/p/1'), 'https://shop.example.com/p/1');
+  assert.equal(asStoreLink('shop.example.com/products/tee'), 'https://shop.example.com/products/tee');
+  assert.equal(asStoreLink('  http://shop.example.com/a  '), 'http://shop.example.com/a');
+  assert.equal(asStoreLink("levi's 501 jeans"), null);
+  assert.equal(asStoreLink('nike.com'), null, 'a bare domain is treated as words');
+  assert.equal(asStoreLink('javascript:alert(1)'), null);
+  assert.equal(asStoreLink(''), null);
+});
+
+test('drafts from a store listing become form values and a kept link', () => {
+  const listing = {
+    title: 'Court Classic Low Leather Sneaker, White',
+    url: 'https://www.bing.com/shop/productdetails?goid=9001',
+    price: { amountMinor: 8900, currency: 'USD' },
+    priceText: '$89.00',
+    seller: 'Fixture Shoe Co.',
+    imageUrl: 'https://cdn.fixture.alt/a.jpg',
+  };
+  const draft = draftFromWeb({ listing, query: 'court classic', via: 'search', now: Date.parse('2026-12-01T12:00:00Z') });
+  const values = formFromDraft(draft);
+  assert.match(values.name, /Court Classic/);
+  assert.equal(values.kind, 'shoes');
+  const link = linkFromDraft(draft, listing.priceText);
+  assert.equal(link.url, listing.url);
+  assert.equal(link.priceText, '$89.00');
+  assert.ok(link.host);
+});
+
+test('linkFromDraft keeps only http and https links, and formats a price when there is no text', () => {
+  assert.equal(linkFromDraft(null), null);
+  assert.equal(linkFromDraft({ web: { url: 'javascript:alert(1)' } }), null);
+  assert.equal(linkFromDraft({ web: { url: 'not a url' } }), null);
+  const link = linkFromDraft({ web: { url: 'https://www.shop.example/p', price: { amountMinor: 1999, currency: 'USD' } } });
+  assert.deepEqual(link, { url: 'https://www.shop.example/p', host: 'shop.example', title: null, priceText: '$19.99' });
+});
+
+test('withoutItem takes an item out of every outfit that has it', () => {
+  const outfits = [
+    { id: 'o1', itemIds: ['a', 'b'] },
+    { id: 'o2', itemIds: ['c', 'd'] },
+    { id: 'o3', itemIds: ['a', 'c'] },
+  ];
+  const { changed } = withoutItem(outfits, 'a', '2026-12-01T00:00:00.000Z');
+  assert.deepEqual(changed.map((o) => [o.id, o.itemIds]), [['o1', ['b']], ['o3', ['c']]]);
+  assert.equal(outfits[0].itemIds.length, 2, 'the originals are not changed');
+});
+
+test('newId makes distinct prefixed ids', () => {
+  const ids = new Set(Array.from({ length: 200 }, () => newId('itm')));
+  assert.equal(ids.size, 200);
+  for (const id of ids) assert.match(id, /^itm_[0-9a-z]{8}$/);
+});
+
+test('the local server serves lite/ and nothing new beside it', () => {
+  assert.ok(staticFile('/lite/').endsWith('/lite/index.html'));
+  assert.ok(staticFile('/lite/js/app.js').endsWith('/lite/js/app.js'));
+  assert.equal(staticFile('/lite/../.env'), null);
+  assert.equal(staticFile('/lite/.hidden'), null);
+  assert.equal(staticFile('/tests/unit/lite.test.mjs'), null);
+});

@@ -1,0 +1,250 @@
+// Rotation Lite (lite/) in a phone-sized Chromium. Online search goes through the local server
+// (backend/server.mjs) with every store and Bing answered by the fixture upstream, so nothing
+// leaves this machine. It checks: only the Closet, Add and Outfits tabs; adding by photo (with
+// field errors first); that items survive a reload; online search by words and by a store link
+// without https://; a blocked store; editing; the kind filter; outfits (pick at least two);
+// deleting an item that is in an outfit; Delete everything; the not-connected state on a plain
+// static server; no horizontal scroll at 360 px; and no console errors, page errors, failed
+// requests or requests for any host but the local servers and the fixture stores.
+// Usage: node tests/e2e/lite.mjs [screenshotDir]
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { chromium } from 'playwright';
+import { startAppServer } from '../../backend/server.mjs';
+import { startServer } from '../serve.mjs';
+import { FIXTURE, fixtureResponse, fixtureUpstream } from '../fixtures/web/upstream.mjs';
+import { sneakerJpeg } from '../fixtures/web/jpeg.mjs';
+import { hasHorizontalScroll } from './helpers.mjs';
+
+const shotDir = process.argv[2] ?? null;
+const PHONE = { width: 360, height: 780 };
+
+const app = await startAppServer({ port: 0, upstream: fixtureUpstream() });
+const plain = await startServer(0);
+const browser = await chromium.launch();
+const problems = [];
+
+const isLocal = (url) => url.hostname === '127.0.0.1';
+const isFixture = (url) => url.hostname.endsWith('.fixture.alt');
+
+async function openLite(base, route = '/closet') {
+  const context = await browser.newContext({ viewport: PHONE, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await context.route((url) => !isLocal(url) && !isFixture(url), (r) => {
+    problems.push(`would leave this machine: ${r.request().url()}`);
+    return r.abort();
+  });
+  await context.route((url) => isFixture(url), async (r) => r.fulfill(await fixtureResponse(r.request().url())));
+  const page = await context.newPage();
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') problems.push(`console: ${msg.text()} (${page.url()})`);
+  });
+  page.on('pageerror', (err) => problems.push(`pageerror: ${err.message} (${page.url()})`));
+  page.on('requestfailed', (req) => problems.push(`requestfailed: ${req.url()} ${req.failure()?.errorText}`));
+  await page.goto(`${base}lite/#${route}`);
+  await page.waitForSelector('html[data-ready="true"]', { timeout: 20000 });
+  return { context, page };
+}
+
+async function go(page, route) {
+  await page.evaluate((hash) => {
+    location.hash = hash;
+  }, route);
+  await page.waitForFunction((hash) => location.hash === `#${hash}`, route);
+  await page.waitForTimeout(150);
+}
+
+const heading = (page) => page.locator('main h1').first().innerText();
+const tiles = (page) => page.locator('main .tile-grid .tile:visible');
+const noSideScroll = async (page, where) => assert.equal(await hasHorizontalScroll(page), false, `no horizontal scroll at 360 px: ${where}`);
+const shot = async (page, name) => shotDir && page.screenshot({ path: `${shotDir}/lite-${name}.png`, fullPage: true });
+
+/** Waits until every <img> in main has loaded and has pixels. */
+async function picturesLoaded(page) {
+  await page.waitForFunction(() => [...document.querySelectorAll('main img')].every((img) => img.complete && img.naturalWidth > 0), null, { timeout: 15000 });
+}
+
+async function addByPhoto(page, { name, kind }) {
+  await go(page, '/add/photo');
+  await page.locator('[data-file]').nth(1).setInputFiles({ name: 'item.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(sneakerJpeg()) });
+  await page.locator('form[data-save]').waitFor({ timeout: 15000 });
+  await page.fill('input[name="name"]', name);
+  await page.locator('label.lite-chip', { hasText: kind }).click();
+  await page.click('form[data-save] [type="submit"]');
+  await page.waitForFunction(() => location.hash === '#/closet');
+  await page.locator('.tile', { hasText: name }).waitFor();
+}
+
+try {
+  if (shotDir) await mkdir(shotDir, { recursive: true });
+  // The folder's address without its slash is sent to the address with it.
+  const bare = await fetch(`${app.url}lite`, { redirect: 'manual' });
+  assert.equal(bare.status, 308);
+  assert.equal(bare.headers.get('location'), '/lite/');
+  const { context, page } = await openLite(app.url);
+
+  // Only three tabs, and nothing from the full app's catalog, wishlist or discover.
+  const tabs = await page.locator('#tabbar [data-tab] .tab-text').allInnerTexts();
+  assert.deepEqual(tabs, ['Closet', 'Add clothes', 'Outfits']);
+  const body = await page.locator('body').innerText();
+  for (const word of ['Discover', 'Wishlist', 'I want', 'demo', 'Demo', 'Sign in']) assert.ok(!body.includes(word), `no "${word}" in Lite`);
+  assert.equal(await heading(page), 'My closet');
+  await page.locator('main h2', { hasText: 'Your closet is empty' }).waitFor();
+  await noSideScroll(page, 'empty closet');
+  await shot(page, 'empty');
+
+  // The two ways to add.
+  await go(page, '/add');
+  assert.equal(await page.locator('.lite-way').count(), 2, 'two ways to add');
+  assert.ok(await page.locator('[data-search-note]').isHidden(), 'no server warning when the server is running');
+  await noSideScroll(page, 'add');
+
+  // Photo: field errors first, then a saved item.
+  await go(page, '/add/photo');
+  await page.locator('[data-file]').nth(1).setInputFiles({ name: 'tee.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(sneakerJpeg({ upper: '#2b3f73' })) });
+  await page.locator('form[data-save]').waitFor({ timeout: 15000 });
+  await picturesLoaded(page);
+  await page.click('form[data-save] [type="submit"]');
+  const errors = await page.locator('form[data-save] .field-error').allInnerTexts();
+  assert.equal(errors.length, 2, `name and kind errors, got ${JSON.stringify(errors)}`);
+  await noSideScroll(page, 'name it');
+  await shot(page, 'name-it');
+  await page.fill('input[name="name"]', 'Navy tee');
+  await page.locator('label.lite-chip', { hasText: 'Top' }).click();
+  await page.selectOption('select[name="color"]', { label: 'Navy' });
+  await page.click('form[data-save] [type="submit"]');
+  await page.waitForFunction(() => location.hash === '#/closet');
+  await page.locator('.tile', { hasText: 'Navy tee' }).waitFor();
+  assert.match(await page.locator('.tile', { hasText: 'Navy tee' }).innerText(), /Top · Navy/);
+
+  // A non-image file is refused with a message.
+  await go(page, '/add/photo');
+  await page.locator('[data-file]').nth(1).setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not a photo') });
+  await page.locator('.lite-capture [role="alert"]').waitFor();
+
+  // Kept after a reload.
+  await page.goto(`${app.url}lite/#/closet`);
+  await page.waitForSelector('html[data-ready="true"]');
+  await page.locator('.tile', { hasText: 'Navy tee' }).waitFor();
+  await picturesLoaded(page);
+
+  // Search online by words: pick a Bing Shopping listing, keep the store's picture.
+  await go(page, '/add/search');
+  await page.fill('#search-q', FIXTURE.query);
+  await page.click('form[data-search] [type="submit"]');
+  const listing = page.locator('.lite-result', { hasText: 'Court Classic Low Leather Sneaker' });
+  await listing.waitFor({ timeout: 20000 });
+  await noSideScroll(page, 'search results');
+  await shot(page, 'results');
+  await listing.click();
+  const confirm = page.locator('[data-results] form[data-save]');
+  await confirm.waitFor();
+  assert.ok((await confirm.locator('input[name="name"]').inputValue()).includes('Court Classic'), 'name filled in from the listing');
+  assert.equal(await confirm.locator('input[name="kind"]:checked').getAttribute('value'), 'shoes', 'kind guessed as shoes');
+  await shot(page, 'check-details');
+  await confirm.locator('[type="submit"]').click();
+  await page.waitForFunction(() => location.hash === '#/closet');
+  assert.equal(await tiles(page).count(), 2);
+  await picturesLoaded(page);
+
+  // Search online by a store link typed without https://.
+  await go(page, '/add/search');
+  await page.fill('#search-q', FIXTURE.productShortUrl.replace('https://', ''));
+  await page.click('form[data-search] [type="submit"]');
+  const linkForm = page.locator('[data-results] form[data-save]');
+  await linkForm.waitFor({ timeout: 20000 });
+  assert.match(await linkForm.locator('input[name="name"]').inputValue(), /Court Classic/);
+  assert.match(await linkForm.innerText(), /shop\.fixture\.alt/);
+  await linkForm.locator('input[name="name"]').fill('Court Classic from the store');
+  await linkForm.locator('[type="submit"]').click();
+  await page.waitForFunction(() => location.hash === '#/closet');
+  assert.equal(await tiles(page).count(), 3);
+
+  // A store that blocks lookups says so.
+  await go(page, '/add/search');
+  await page.fill('#search-q', FIXTURE.blockedUrl);
+  await page.click('form[data-search] [type="submit"]');
+  await page.locator('[data-results] [role="alert"]').waitFor({ timeout: 20000 });
+
+  // The item page: store link, then edit the name.
+  await go(page, '/closet');
+  await page.locator('.tile', { hasText: 'Court Classic from the store' }).click();
+  await page.waitForFunction(() => location.hash.startsWith('#/item/'));
+  const storeHref = await page.locator('.lite-facts a[target="_blank"]').getAttribute('href');
+  assert.ok(storeHref.startsWith('https://shop.fixture.alt/'), `store link kept: ${storeHref}`);
+  assert.equal(await page.locator('.lite-facts a[target="_blank"]').getAttribute('rel'), 'noopener noreferrer');
+  await page.click('[data-edit]');
+  await page.fill('[data-edit-form] input[name="name"]', 'White court sneakers');
+  await page.click('[data-edit-form] [type="submit"]');
+  await page.waitForFunction(() => document.querySelector('main h1')?.textContent === 'White court sneakers');
+  await noSideScroll(page, 'item');
+  await shot(page, 'item');
+
+  // Filter by kind: one top, two shoes.
+  await go(page, '/closet');
+  await page.locator('.lite-filter [data-kind="shoes"]').click();
+  assert.equal(await tiles(page).count(), 2, 'shoes filter shows two');
+  await page.locator('.lite-filter [data-kind=""]').click();
+  assert.equal(await tiles(page).count(), 3);
+  await shot(page, 'closet');
+
+  // Outfits: at least two items, then a saved outfit.
+  await go(page, '/outfits/new');
+  await page.fill('#outfit-name', 'Weekend');
+  await page.locator('.lite-pick-tile', { hasText: 'Navy tee' }).click();
+  await page.click('form[data-outfit] [type="submit"]');
+  assert.match(await page.locator('form[data-outfit] .field-error').innerText(), /at least 2/);
+  await page.locator('.lite-pick-tile', { hasText: 'White court sneakers' }).click();
+  assert.equal(await page.locator('[data-count]').innerText(), '2 items picked');
+  await noSideScroll(page, 'outfit editor');
+  await shot(page, 'outfit-editor');
+  await page.click('form[data-outfit] [type="submit"]');
+  await page.waitForFunction(() => location.hash.startsWith('#/outfit/'));
+  assert.equal(await heading(page), 'Weekend');
+  assert.equal(await tiles(page).count(), 2);
+  await go(page, '/outfits');
+  await page.locator('.lite-outfit', { hasText: 'Weekend' }).waitFor();
+  await shot(page, 'outfits');
+
+  // Deleting an item in an outfit takes it out of the outfit.
+  await go(page, '/closet');
+  await page.locator('.tile', { hasText: 'Navy tee' }).click();
+  await page.waitForFunction(() => location.hash.startsWith('#/item/'));
+  await page.click('[data-delete]');
+  const dialog = page.locator('dialog.sheet[open]');
+  assert.match(await dialog.innerText(), /taken out of 1 outfit/);
+  await dialog.locator('[data-confirm]').click();
+  await page.waitForFunction(() => location.hash === '#/closet');
+  assert.equal(await tiles(page).count(), 2);
+  await go(page, '/outfits');
+  await page.locator('.lite-outfit', { hasText: 'Weekend' }).click();
+  await page.locator('text=Only one item is left in this outfit').waitFor();
+
+  // Delete everything.
+  await go(page, '/closet');
+  await page.click('[data-clear]');
+  await page.locator('dialog.sheet[open] [data-confirm]').click();
+  await page.locator('main h2', { hasText: 'Your closet is empty' }).waitFor();
+
+  await context.close();
+
+  // Without the local server: search online says how to start it; photos still work.
+  const { context: offline, page: still } = await openLite(plain.url, '/add/search');
+  assert.match(await still.locator('main').innerText(), /needs Rotation running on your computer/);
+  await still.locator('a[href="#/add/photo"]').waitFor();
+  await go(still, '/add');
+  assert.ok(await still.locator('[data-search-note]').isVisible(), 'the Add screen notes that search needs the server');
+  await addByPhoto(still, { name: 'Grey hoodie', kind: 'Top' });
+  await noSideScroll(still, 'closet (static server)');
+  await offline.close();
+
+  assert.deepEqual(problems, [], problems.join('\n'));
+  console.log('Rotation Lite: all checks passed.');
+} catch (error) {
+  console.error(error);
+  if (problems.length) console.error(problems.join('\n'));
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+  await app.close();
+  plain.server.close();
+}

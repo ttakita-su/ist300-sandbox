@@ -14,7 +14,19 @@ const IMAGE_FAILED = "The store's image couldn't be downloaded. Save the item wi
 const PHOTO_FAILED = "This photo couldn't be prepared for the search. Take or choose the photo again.";
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
 
-const apiUrl = (path) => new URL(`api/${path}`, document.baseURI);
+// The folder that holds api/: the page's own folder, unless a page elsewhere (Rotation Lite, in
+// lite/) points it at the app's root with setApiRoot().
+let apiRoot = null;
+const apiUrl = (path) => new URL(`api/${path}`, apiRoot ?? document.baseURI);
+
+/**
+ * Points every request at `<root>api/` instead of the page's own folder. Call it before the first
+ * request: the status is read once per page load.
+ * @param {string | URL} root an absolute URL ending in a slash
+ */
+export function setApiRoot(root) {
+  apiRoot = new URL(root);
+}
 
 function timeoutSignal(ms) {
   if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);

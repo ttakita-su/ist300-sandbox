@@ -11,6 +11,7 @@ const CHECKS = [
   ['Photo product search and manual labels (no network)', here('./photo-search.mjs'), []],
   ['Closet inventory: the eight D08 checks and break tests', here('./inventory.mjs'), []],
   ['Outfits: create, read, update, delete and break tests', here('./outfits.mjs'), []],
+  ['Rotation Lite: photo, online search, outfits (no network)', here('./lite.mjs'), []],
 ];
 
 let failed = 0;
