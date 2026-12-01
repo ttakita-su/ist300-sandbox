@@ -1,12 +1,12 @@
 // Rotation Lite: adding clothes. Two ways only:
-//   Take a photo   take or choose a photo, name it, save. Works without any server; a photo
-//                  search can suggest the name when the local server is running.
+//   Take a photo   take or choose a photo, then Rotation AI labels it and finds the best match
+//                  online (with the local server and a vision key), or name it yourself; save.
 //   Search online  type words or paste a store link (needs the local server, npm start), pick a
 //                  result, check the details, save. The store's picture is downloaded and kept.
-import { html, render as paint, safeUrl } from '../../../js/lib/html.js';
+import { html, raw, render as paint, safeUrl } from '../../../js/lib/html.js';
 import { icon } from '../../../js/lib/icons.js';
 import { toast, toastError, withBusy } from '../../../js/lib/ui.js';
-import { asStoreLink, checkItem, formFromDraft, linkFromDraft } from '../model.js';
+import { asStoreLink, checkItem, formFromDraft, formFromLabel, linkFromDraft } from '../model.js';
 import { addItem } from '../store.js';
 import { downloadStoreImage, draftFromWeb, photoUrl, preparePhoto, searchCopy, web } from '../media.js';
 import { clearErrors, itemFields, readItemFields, showErrors, storeLink } from '../views.js';
@@ -23,6 +23,28 @@ const PHOTO_SENDS = {
   claude: "Sends this photo to Anthropic's Claude to name the item, then searches Bing Shopping for that name. Rotation doesn't keep a copy.",
   local: "Sends this photo to a vision model on the computer running Rotation to name the item, then searches Bing Shopping for that name. The photo doesn't go to any online service.",
 };
+
+/** The loading screen's steps for Rotation AI, by the engine the local server uses. */
+function aiSteps(engine) {
+  const looking = {
+    'google-claude': 'Labeling your item and looking for the same photo online…',
+    claude: 'Labeling your item…',
+    google: 'Looking for the same photo online…',
+    local: 'Labeling your item on the computer running Rotation…',
+  }[engine] ?? 'Labeling your item…';
+  return [
+    { key: 'prepare', todo: 'Get your photo ready', active: () => 'Getting your photo ready…', done: () => 'Photo ready' },
+    {
+      key: 'label',
+      todo: 'Label the item',
+      active: () => looking,
+      done: (label) => (label ? `Labeled it “${label}”` : 'Labeled it'),
+      wait: engine === 'local' ? 'This can take up to half a minute.' : 'This usually takes a few seconds.',
+    },
+    { key: 'search', todo: 'Search stores for it', active: (label) => (label ? `Searching stores for “${label}”…` : 'Searching stores…'), done: () => 'Searched stores' },
+    { key: 'best', todo: 'Pick the best match', active: () => 'Picking the best match…', done: () => 'Picked the best match' },
+  ];
+}
 
 const backHead = (title, back = '#/add') => html`<header class="back-head">
   <a class="icon-btn" href="${back}" aria-label="Back">${icon('chevron-left')}</a>
@@ -80,9 +102,10 @@ export async function renderChoice(ctx) {
 export async function renderPhoto(ctx) {
   ctx.setTitle('Take a photo');
   let photo = null;
-  let link = null; // a store page the person picked from a photo search
+  let photoSrc = null; // one object URL for the photo, shared by every repaint of this screen
+  let link = null; // a store page the person picked from Rotation AI's matches
   // On a phone the camera and the photo library are different; on a computer both open the same picker.
-  const touch = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const touch = (navigator.maxTouchPoints ?? 0) > 0 || (window.matchMedia?.('(any-pointer: coarse)').matches ?? false);
 
   const pickStep = (error = null) => {
     paint(
@@ -115,6 +138,10 @@ export async function renderPhoto(ctx) {
           ctx.main.querySelector('[data-busy]').hidden = false;
           try {
             photo = await preparePhoto(file);
+            photoSrc = photoUrl(photo);
+            ai = null;
+            link = null;
+            manual = false;
           } catch (err) {
             if (!ctx.live()) return;
             pickStep(err?.message || 'Choose another photo.');
@@ -128,43 +155,61 @@ export async function renderPhoto(ctx) {
     }
   };
 
-  const nameStep = async () => {
-    link = null;
+  // Rotation AI's answer for this photo: { label, rows } once it has run, { failed: true } when it
+  // couldn't; null before. A new photo clears it. aiTurn drops answers the person cancelled.
+  let ai = null;
+  let aiTurn = 0;
+  let manual = false; // the person chose to name it themselves instead
+
+  const nameStep = async (values = {}) => {
     const { live, photoEngine } = await web.status();
     if (!ctx.live()) return;
-    const lookupOn = live && Boolean(PHOTO_SENDS[photoEngine]);
+    const aiOn = live && Boolean(PHOTO_SENDS[photoEngine]);
+    const best = ai?.rows?.[0] ?? null;
+    const more = ai?.rows?.slice(1) ?? [];
+    const firstChoice = aiOn && !ai;
+    // Naming it yourself is the fallback: shown when there's no Rotation AI, after it has answered
+    // (to check its label), when it failed, or when the person asks for it.
+    const showForm = !aiOn || Boolean(ai) || manual;
     paint(
       ctx.main,
       html`${backHead('Name it')}
         ${announcer}
         <div class="lite-detail">
           <div class="stack stack-sm">
-            <div class="media is-photo media-wide"><img src="${safeUrl(photoUrl(photo))}" alt="Your photo"></div>
+            <div class="media is-photo media-wide"><img src="${safeUrl(photoSrc)}" alt="Your photo"></div>
             <button type="button" class="btn btn-ghost" data-retake>${icon('camera')}Use a different photo</button>
           </div>
           <div class="stack">
-            <form class="stack" data-save novalidate>
-              ${itemFields({}, 'photo')}
-              <p class="small muted" data-link-note hidden></p>
+            ${aiOn ? aiPanel(photoEngine, best, more) : ''}
+            ${showForm
+              ? ''
+              : html`<p class="lite-manual"><button type="button" class="link-btn" data-manual>Name it yourself instead</button></p>`}
+            <form class="stack" data-save novalidate ${showForm ? '' : raw('hidden')}>
+              ${aiOn ? html`<h2 class="lite-form-head">${ai && !ai.failed ? 'Check the details' : 'Name it yourself'}</h2>` : ''}
+              ${itemFields(values, 'photo')}
+              <p class="small muted" data-link-note ${link ? '' : raw('hidden')}>${link ? `Using the match from ${link.host}. Your own photo is kept.` : ''}</p>
               <button type="submit" class="btn btn-primary btn-block">${icon('check')}Save to my closet</button>
             </form>
-            ${lookupOn
-              ? html`<section class="panel stack stack-sm" aria-labelledby="lookup-heading">
-                  <h2 id="lookup-heading">Not sure what it's called?</h2>
-                  <p class="small muted">Search online with this photo and pick the closest match. Rotation fills in the name for you.</p>
-                  <p class="small" id="lookup-sends">${PHOTO_SENDS[photoEngine]}</p>
-                  <button type="button" class="btn btn-secondary" data-lookup aria-describedby="lookup-sends">${icon('search')}Search online with this photo</button>
-                  <div data-lookup-results></div>
-                </section>`
-              : ''}
           </div>
         </div>`,
     );
     const form = ctx.main.querySelector('[data-save]');
-    form.querySelector('input[name="name"]').focus();
+    (ctx.main.querySelector('[data-ai]') && firstChoice && !manual ? ctx.main.querySelector('[data-ai]') : form.querySelector('input[name="name"]')).focus();
+    ctx.main.querySelector('[data-manual]')?.addEventListener(
+      'click',
+      () => {
+        manual = true;
+        nameStep(values);
+      },
+      { signal: ctx.signal },
+    );
     ctx.main.querySelector('[data-retake]').addEventListener(
       'click',
       () => {
+        ai = null;
+        link = null;
+        manual = false;
         pickStep();
         ctx.main.focus({ preventScroll: true });
       },
@@ -191,52 +236,145 @@ export async function renderPhoto(ctx) {
       { signal: ctx.signal },
     );
 
-    const lookup = ctx.main.querySelector('[data-lookup]');
-    lookup?.addEventListener(
-      'click',
-      () =>
-        withBusy(lookup, async () => {
-          const box = ctx.main.querySelector('[data-lookup-results]');
-          paint(box, html`<p class="small muted">Searching…</p>`);
-          announce(ctx, 'Searching…');
-          let res;
-          try {
-            res = await web.searchImage({ blob: await searchCopy(photo) });
-          } catch {
-            res = { status: 'invalid', reason: "This photo couldn't be prepared for the search." };
-          }
-          if (!ctx.live()) return;
-          if (res.status !== 'ok' && res.status !== 'no_match') {
-            paint(box, failure("The photo search didn't work", 'Type the name yourself above, or try again later.'));
-            console.warn('Photo search:', res.reason);
-            return;
-          }
-          const rows = resultRows(res);
-          if (!rows.length) {
-            paint(box, html`<p class="small">No matches came up. Type the name yourself above.</p>`);
-            announce(ctx, 'No matches came up.');
-            return;
-          }
-          paint(box, resultList(rows, 'Pick the closest match'));
-          announce(ctx, `${plural(rows.length, 'match', 'matches')} found.`);
-          wirePicks(ctx, box, rows, async (row) => {
-            const draft = row.listing
-              ? draftFromWeb({ listing: row.listing, query: res.query ?? null, via: 'photo', now: Date.now() })
-              : draftFromWeb({ result: row.result, query: res.query ?? null, via: 'photo', now: Date.now() });
-            if (!draft) return;
-            const values = formFromDraft(draft);
-            form.querySelector('input[name="name"]').value = values.name;
-            if (values.kind) form.querySelector(`input[name="kind"][value="${values.kind}"]`).checked = true;
-            if (values.color) form.querySelector('select[name="color"]').value = values.color;
-            link = linkFromDraft(draft, row.listing?.priceText ?? null);
-            const note = form.querySelector('[data-link-note]');
-            note.textContent = link ? `Filled in from ${link.host}. Your own photo is kept. Check the name, then save.` : 'Filled in. Check the name, then save.';
-            note.hidden = false;
-            form.querySelector('input[name="name"]').focus();
-          });
-        }),
-      { signal: ctx.signal },
-    );
+    // Start Rotation AI (or try again after a failure).
+    ctx.main.querySelector('[data-ai]')?.addEventListener('click', () => runAi(photoEngine, readItemFields(form)), { signal: ctx.signal });
+
+    // Use a match: its name, kind and color fill the form, and its store page is kept with the item.
+    const useMatch = (row) => {
+      const draft = row.listing
+        ? draftFromWeb({ listing: row.listing, query: ai.label ?? null, via: 'photo', now: Date.now() })
+        : draftFromWeb({ result: row.result, query: ai.label ?? null, via: 'photo', now: Date.now() });
+      if (!draft) return;
+      const picked = formFromDraft(draft);
+      form.querySelector('input[name="name"]').value = picked.name;
+      if (picked.kind) form.querySelector(`input[name="kind"][value="${picked.kind}"]`).checked = true;
+      if (picked.color) form.querySelector('select[name="color"]').value = picked.color;
+      link = linkFromDraft(draft, row.listing?.priceText ?? null);
+      const note = form.querySelector('[data-link-note]');
+      note.textContent = link ? `Using the match from ${link.host}. Your own photo is kept. Check the name, then save.` : 'Filled in from the match. Check the name, then save.';
+      note.hidden = false;
+      announce(ctx, 'Filled in from the match. Check the name, then save.');
+      form.querySelector('input[name="name"]').focus();
+    };
+    ctx.main.querySelector('[data-use-best]')?.addEventListener('click', () => useMatch(best), { signal: ctx.signal });
+    const moreBox = ctx.main.querySelector('[data-more-matches]');
+    if (moreBox) wirePicks(ctx, moreBox, more, async (row) => useMatch(row));
+  };
+
+  // The panel above the form: the first choice before Rotation AI runs, its answer after.
+  const aiPanel = (engine, best, more) => {
+    if (!ai) {
+      return html`<section class="panel lite-ai is-hero stack stack-sm" aria-labelledby="ai-heading">
+        <h2 id="ai-heading">${icon('sparkle')}Rotation AI</h2>
+        <p>Let Rotation AI do it: it labels your item from the photo, then searches the web for the best match. You check everything before it's saved.</p>
+        <p class="small muted" id="ai-sends">${PHOTO_SENDS[engine]}</p>
+        <button type="button" class="btn btn-primary btn-block" data-ai aria-describedby="ai-sends">${icon('sparkle')}Label it with Rotation AI</button>
+      </section>`;
+    }
+    if (ai.failed) {
+      return html`<section class="panel lite-ai stack stack-sm" aria-labelledby="ai-heading">
+        <h2 id="ai-heading">${icon('sparkle')}Rotation AI</h2>
+        ${failure("Rotation AI couldn't label this photo", 'Try again, or name it yourself below.')}
+        <button type="button" class="btn btn-secondary" data-ai>${icon('refresh')}Try again</button>
+      </section>`;
+    }
+    const title = best ? (best.listing?.title ?? best.result?.title ?? '') : '';
+    const meta = best ? (best.listing ? [best.listing.priceText, best.listing.seller].filter(Boolean).join(' · ') : best.result.host) : '';
+    return html`<section class="panel lite-ai stack stack-sm" aria-labelledby="ai-heading">
+      <h2 id="ai-heading">${icon('sparkle')}Rotation AI's label</h2>
+      <p class="lite-ai-label">${ai.label || 'No label'}</p>
+      <p class="small muted">The label is filled in below. Change anything that's wrong.</p>
+      ${best
+        ? html`<div class="lite-best">
+            <p class="lite-best-head">Best match online</p>
+            <div class="lite-best-row">
+              ${best.listing?.imageUrl
+                ? html`<img class="lite-result-img" src="${safeUrl(best.listing.imageUrl)}" alt="" referrerpolicy="no-referrer">`
+                : html`<span class="lite-result-img">${icon('globe')}</span>`}
+              <span class="lite-result-text"><span class="lite-result-title">${title}</span><span class="small muted">${meta}</span></span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-block" data-use-best>${icon('check')}Use this match</button>
+          </div>
+          ${more.length
+            ? html`<details class="lite-more"><summary>See ${plural(more.length, 'more match', 'more matches')}</summary>
+                <div data-more-matches>${resultList(more, 'More matches')}</div></details>`
+            : ''}`
+        : html`<p class="small">No store matches came up for this photo.</p>`}
+    </section>`;
+  };
+
+  // The loading screen while Rotation AI works, with a step for each part of the job.
+  const runAi = async (engine, keep) => {
+    const mine = ++aiTurn;
+    const steps = aiSteps(engine);
+    let at = 0;
+    let label = null;
+    const draw = () => {
+      const pct = Math.round(((at + 0.5) / steps.length) * 100);
+      paint(
+        ctx.main,
+        html`${backHead('Rotation AI')}
+          <section class="lite-ai-loading" aria-labelledby="ai-loading-heading" aria-busy="true">
+            <div class="media is-photo lite-ai-photo"><img src="${safeUrl(photoSrc)}" alt="Your photo"></div>
+            <h2 id="ai-loading-heading">Finding your item</h2>
+            <div class="progress" role="progressbar" aria-label="Rotation AI progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"
+              aria-valuetext="Step ${at + 1} of ${steps.length}"><span style="width: ${pct}%"></span></div>
+            <ol class="steps">
+              ${steps.map((s, i) => {
+                const state = i < at ? 'is-done' : i === at ? 'is-active' : '';
+                const text = i < at ? s.done(label) : i === at ? s.active(label) : s.todo;
+                return html`<li class="${state}" data-ai-step="${s.key}"><span class="step-dot" aria-hidden="true">${i < at ? icon('check') : ''}</span><span>${text}</span></li>`;
+              })}
+            </ol>
+            <p class="small muted">${steps[at].wait ?? ''}</p>
+            <p class="visually-hidden" role="status">Step ${at + 1} of ${steps.length}: ${steps[at].active(label)}</p>
+            <button type="button" class="btn btn-ghost" data-ai-cancel>Cancel</button>
+          </section>`,
+      );
+      ctx.main.querySelector('[data-ai-cancel]').addEventListener(
+        'click',
+        () => {
+          aiTurn += 1;
+          nameStep(keep);
+        },
+        { signal: ctx.signal },
+      );
+    };
+    const go = (key, query) => {
+      if (!ctx.live() || mine !== aiTurn) return;
+      if (query) label = query;
+      const next = steps.findIndex((s) => s.key === key);
+      if (next > at) at = next;
+      draw();
+    };
+    draw();
+    ctx.main.querySelector('[data-ai-cancel]').focus();
+    let res;
+    try {
+      const copy = await searchCopy(photo);
+      res = await web.searchImage({ blob: copy, onProgress: (p) => go(p.step === 'preparing' ? 'prepare' : p.step === 'naming' ? 'label' : 'search', p.query) });
+    } catch {
+      res = { status: 'invalid' };
+    }
+    if (!ctx.live() || mine !== aiTurn) return;
+    if (res.status !== 'ok' && res.status !== 'no_match') {
+      console.warn('Rotation AI:', res.reason);
+      ai = { failed: true };
+      return nameStep(keep);
+    }
+    go('best', res.query);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    if (!ctx.live() || mine !== aiTurn) return;
+    ai = { label: res.query ?? '', rows: resultRows(res) };
+    link = null;
+    const fromLabel = formFromLabel(ai.label);
+    // A label like "Court Classic White" doesn't say what it is; the best match's title usually does.
+    const top = ai.rows[0];
+    const topDraft = top ? draftFromWeb({ ...(top.listing ? { listing: top.listing } : { result: top.result }), query: ai.label, via: 'photo', now: Date.now() }) : null;
+    const kind = fromLabel.kind ?? (topDraft ? formFromDraft(topDraft).kind : null);
+    // The person's own typing wins over the label.
+    nameStep({ name: keep.name || fromLabel.name, kind: keep.kind || kind, color: keep.color || fromLabel.color });
+    announce(ctx, ai.rows.length ? `Rotation AI labeled it ${ai.label}. Best match found.` : `Rotation AI labeled it ${ai.label}.`);
   };
 
   pickStep();

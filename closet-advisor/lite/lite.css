@@ -213,3 +213,102 @@
 @media (min-width: 900px) {
   .lite-head-add { display: none; }
 }
+
+/* ---------- Rotation AI (the first choice after taking a photo) ---------- */
+.lite-ai { border: 1.5px solid var(--ink); }
+.lite-ai h2 { display: flex; align-items: center; gap: var(--s2); font-size: var(--text-lg); }
+.lite-ai h2 .icon { color: var(--accent); }
+.lite-ai-label { font-size: var(--text-lg); font-weight: 680; line-height: 1.25; overflow-wrap: anywhere; }
+.lite-form-head { font-size: var(--text-md); }
+.lite-best { display: grid; gap: var(--s2); padding: var(--s3); border-radius: var(--r-control); background: var(--sunken); }
+.lite-best-head { font-size: var(--text-sm); font-weight: 680; color: var(--ink-muted); }
+.lite-best-row { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
+.lite-more summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 620; }
+.lite-more .lite-results-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* The loading screen while Rotation AI works. */
+.lite-ai-loading {
+  display: grid;
+  gap: var(--s4);
+  justify-items: center;
+  max-width: 26rem;
+  margin: var(--s4) auto 0;
+  text-align: center;
+}
+.lite-ai-photo { width: 168px; }
+.lite-ai-loading h2 { font-size: var(--text-xl); }
+.lite-ai-loading .progress { width: 100%; }
+.lite-ai-loading .steps { width: 100%; text-align: left; }
+
+/* Rotation AI stands out: a slowly turning color ring, a soft pulsing glow, a shimmering button
+   and a twinkling sparkle. Everything holds still for people who ask for reduced motion. */
+@property --lite-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.lite-ai.is-hero {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  background: transparent;
+  box-shadow: 0 12px 40px -14px rgba(139, 92, 246, 0.55), 0 0 28px -6px rgba(232, 89, 12, 0.35);
+}
+.lite-ai.is-hero::before,
+.lite-ai.is-hero::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  border-radius: calc(var(--r-tile) + 2px);
+}
+.lite-ai.is-hero::before {
+  inset: -2.5px;
+  background: conic-gradient(from var(--lite-angle), #e8590c, #f7b267, #8b5cf6, #3b82f6, #8b5cf6, #e8590c);
+}
+.lite-ai.is-hero::after {
+  inset: 0;
+  border-radius: var(--r-tile);
+  background: var(--surface);
+}
+.lite-ai.is-hero h2 .icon { color: #8b5cf6; }
+.lite-ai.is-hero [data-ai] {
+  border: 0;
+  color: #ffffff;
+  background: linear-gradient(110deg, #1c2042 0%, #4c3bb8 45%, #b4410a 100%);
+  background-size: 220% 100%;
+  min-height: 52px;
+  font-size: var(--text-md);
+}
+.lite-ai.is-hero [data-ai] .icon { color: #ffffff; }
+.lite-manual { text-align: center; }
+.lite-manual .link-btn { min-height: 44px; color: var(--ink-muted); font-size: var(--text-sm); }
+
+/* The loading screen: a scanning line moves over the photo while Rotation AI works. */
+.lite-ai-photo {
+  box-shadow: 0 0 0 2.5px #8b5cf6, 0 12px 36px -10px rgba(139, 92, 246, 0.6);
+}
+.lite-ai-photo::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 28%;
+  background: linear-gradient(to bottom, rgba(139, 92, 246, 0), rgba(139, 92, 246, 0.45), rgba(139, 92, 246, 0));
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lite-ai.is-hero { animation: lite-glow 2.8s ease-in-out infinite; }
+  .lite-ai.is-hero::before { animation: lite-spin 4.5s linear infinite; }
+  .lite-ai.is-hero [data-ai] { animation: lite-shimmer 3.2s ease-in-out infinite; }
+  .lite-ai.is-hero h2 .icon { animation: lite-twinkle 1.8s ease-in-out infinite; }
+  .lite-ai-photo::after { animation: lite-scan 1.6s ease-in-out infinite alternate; }
+}
+@keyframes lite-spin { to { --lite-angle: 360deg; } }
+@keyframes lite-glow {
+  50% { box-shadow: 0 16px 52px -12px rgba(139, 92, 246, 0.75), 0 0 40px -4px rgba(232, 89, 12, 0.5); }
+}
+@keyframes lite-shimmer { 50% { background-position: 100% 0; } }
+@keyframes lite-twinkle { 50% { transform: scale(1.22) rotate(18deg); } }
+@keyframes lite-scan { to { top: 72%; } }

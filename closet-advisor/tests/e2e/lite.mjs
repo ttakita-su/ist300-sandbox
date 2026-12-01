@@ -20,6 +20,17 @@ const shotDir = process.argv[2] ?? null;
 const PHONE = { width: 360, height: 780 };
 
 const app = await startAppServer({ port: 0, upstream: fixtureUpstream() });
+// A second server whose photo engine is a fake "Claude": it waits a moment, then labels every
+// photo as the fixture sneaker, so the Rotation AI flow and its loading screen can be checked.
+const fakeVision = {
+  engine: 'claude',
+  model: 'fake',
+  identify: async () => {
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    return { ok: true, query: FIXTURE.lensQuery, brand: null, name: FIXTURE.lensQuery, color: 'white', kind: 'sneaker' };
+  },
+};
+const aiApp = await startAppServer({ port: 0, upstream: fixtureUpstream(), vision: fakeVision });
 const plain = await startServer(0);
 const browser = await chromium.launch();
 const problems = [];
@@ -51,6 +62,17 @@ async function go(page, route) {
   }, route);
   await page.waitForFunction((hash) => location.hash === `#${hash}`, route);
   await page.waitForTimeout(150);
+}
+
+/** Waits until `check` is true in the page, asking from Node every 100 ms (up to 20 s). */
+async function until(page, check, timeoutMs = 20000) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (await page.evaluate(check)) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const seen = await page.evaluate(() => ({ hash: location.hash, h1: document.querySelector('main h1')?.textContent, files: document.querySelectorAll('[data-file]').length, capture: document.querySelectorAll('.lite-capture').length }));
+  throw new Error(`timed out waiting for ${check}; the page shows ${JSON.stringify(seen)}`);
 }
 
 const heading = (page) => page.locator('main h1').first().innerText();
@@ -118,8 +140,11 @@ try {
 
   // A non-image file is refused with a message.
   await go(page, '/add/photo');
-  await page.locator('[data-file]').nth(1).setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not a photo') });
-  await page.locator('.lite-capture [role="alert"]').waitFor();
+  // Polled from Node: headless Chromium can pause this page's own timers and frames here.
+  await until(page, () => document.querySelectorAll('.lite-capture [data-file]').length === 2);
+  const chooser = (await page.$$('.lite-capture [data-file]'))[1];
+  await chooser.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not a photo') });
+  await until(page, () => Boolean(document.querySelector('.lite-capture [role="alert"]')));
 
   // Kept after a reload.
   await page.goto(`${app.url}lite/#/closet`);
@@ -227,6 +252,51 @@ try {
 
   await context.close();
 
+  // Rotation AI: the first choice after a photo, a loading screen with steps, then the label and
+  // the best match; Use this match keeps the store page; Cancel goes back with nothing sent twice.
+  const { context: aiContext, page: aiPage } = await openLite(aiApp.url, '/add/photo');
+  await aiPage.locator('[data-file]').nth(1).setInputFiles({ name: 'shoe.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(sneakerJpeg()) });
+  const aiButton = aiPage.locator('[data-ai]');
+  await aiButton.waitFor({ timeout: 15000 });
+  assert.match(await aiButton.getAttribute('class'), /btn-primary/, 'Rotation AI is the first, primary choice');
+  assert.ok(await aiPage.locator('form[data-save]').isHidden(), 'naming it yourself is hidden until asked for');
+  await aiPage.locator('[data-manual]').waitFor();
+  assert.equal(await aiPage.evaluate(() => document.activeElement?.hasAttribute('data-ai')), true, 'focus starts on Rotation AI');
+  assert.match(await aiPage.locator('#ai-sends').innerText(), /Claude/);
+  await shot(aiPage, 'ai-choice');
+  // Cancel during the loading screen returns to the choice.
+  await aiPage.locator('.lite-ai.is-hero').waitFor();
+  await aiButton.click();
+  await aiPage.locator('.lite-ai-loading').waitFor();
+  await aiPage.click('[data-ai-cancel]');
+  await aiPage.locator('[data-ai]').waitFor();
+  // Name it yourself instead shows the form; then run Rotation AI anyway.
+  await aiPage.click('[data-manual]');
+  assert.ok(await aiPage.locator('form[data-save]').isVisible(), 'the form shows when asked for');
+  await aiPage.click('[data-ai]');
+  await aiPage.locator('.lite-ai-loading').waitFor();
+  assert.equal(await aiPage.locator('[data-ai-step]').count(), 4, 'four steps on the loading screen');
+  await aiPage.locator('[data-ai-step="label"].is-active').waitFor({ timeout: 10000 });
+  await noSideScroll(aiPage, 'Rotation AI loading');
+  await shot(aiPage, 'ai-loading');
+  await aiPage.locator('.lite-ai-label').waitFor({ timeout: 30000 });
+  assert.equal(await aiPage.locator('.lite-ai-label').innerText(), FIXTURE.lensQuery);
+  assert.equal(await aiPage.locator('input[name="name"]').inputValue(), FIXTURE.lensQuery, 'the label fills the name');
+  assert.equal(await aiPage.locator('input[name="kind"]:checked').getAttribute('value'), 'shoes');
+  assert.match(await aiPage.locator('.lite-best').innerText(), /Court Classic/, 'a best match is shown');
+  assert.ok(await aiPage.locator('form[data-save]').isVisible(), 'the form shows the label to check');
+  await noSideScroll(aiPage, 'Rotation AI result');
+  await shot(aiPage, 'ai-result');
+  await aiPage.click('[data-use-best]');
+  assert.match(await aiPage.locator('[data-link-note]').innerText(), /Using the match from/);
+  await aiPage.click('form[data-save] [type="submit"]');
+  await aiPage.waitForFunction(() => location.hash === '#/closet');
+  await aiPage.locator('.tile').first().click();
+  await aiPage.waitForFunction(() => location.hash.startsWith('#/item/'));
+  assert.match(await aiPage.locator('.lite-facts').innerText(), /from your photo/);
+  assert.ok(await aiPage.locator('.lite-facts a[target="_blank"]').count(), 'the matched store page is kept');
+  await aiContext.close();
+
   // Without the local server: search online says how to start it; photos still work.
   const { context: offline, page: still } = await openLite(plain.url, '/add/search');
   assert.match(await still.locator('main').innerText(), /Online search isn't available here/);
@@ -246,5 +316,6 @@ try {
 } finally {
   await browser.close();
   await app.close();
+  await aiApp.close();
   plain.server.close();
 }

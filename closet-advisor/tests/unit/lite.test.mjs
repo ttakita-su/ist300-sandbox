@@ -128,3 +128,12 @@ test('the local server serves lite/ and nothing new beside it', () => {
   assert.equal(staticFile('/lite/.hidden'), null);
   assert.equal(staticFile('/tests/unit/lite.test.mjs'), null);
 });
+
+test('formFromLabel turns Rotation AI label into the form: name, kind and color', async () => {
+  const { formFromLabel } = await import('../../lite/js/model.js');
+  assert.deepEqual(formFromLabel('white leather court sneakers with navy heel tab'), { name: 'White leather court sneakers with navy heel tab', kind: 'shoes', color: 'white' });
+  assert.equal(formFromLabel("Levi's 501 light wash jeans").kind, 'bottoms');
+  assert.equal(formFromLabel('Court Classic White').kind, null, 'no kind word: the best match decides');
+  assert.deepEqual(formFromLabel(''), { name: '', kind: null, color: null });
+  assert.equal(formFromLabel('x'.repeat(200)).name.length, 80);
+});

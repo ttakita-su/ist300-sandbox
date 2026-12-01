@@ -6,6 +6,7 @@
 //   Link   { url, host, title, priceText }   the store page an online item came from
 //   Outfit { id, name, itemIds: string[], createdAt, updatedAt }
 import { COLOR_BY_NAME, PICKABLE_COLORS, colorLabel } from '../../js/data/colors.js';
+import { guessColors } from '../../js/engine/web-guess.js';
 
 /** The kinds of clothing, in the order the closet shows them. */
 export const KINDS = [
@@ -172,6 +173,19 @@ export function asStoreLink(text) {
   } catch {
     return null;
   }
+}
+
+/**
+ * What the save form starts with after Rotation AI labels a photo, e.g. "white and navy leather
+ * court sneakers" -> name "White and navy leather court sneakers", kind shoes, color white.
+ * @param {string|null|undefined} label the photo engine's name for the item
+ * @returns {{ name: string, kind: string|null, color: string|null }}
+ */
+export function formFromLabel(label) {
+  const text = cleanText(label).slice(0, LIMITS.nameMax).trim();
+  const name = text ? text[0].toUpperCase() + text.slice(1) : '';
+  const color = guessColors(text).find((c) => PICKABLE_COLORS.includes(c)) ?? null;
+  return { name, kind: text ? guessKind(text) : null, color };
 }
 
 /** Removes an item from every outfit. @returns {{ changed: object[] }} the outfits that held it, updated */
