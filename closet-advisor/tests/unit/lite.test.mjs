@@ -23,6 +23,9 @@ test('guessKind reads product titles, first match wins', () => {
   assert.equal(guessKind('Heavyweight Cotton T-Shirt'), 'tops');
   assert.equal(guessKind('Wool Overcoat in Camel'), 'outerwear');
   assert.equal(guessKind('Linen Shirt Dress'), 'dresses', 'a shirt dress is a dress');
+  assert.equal(guessKind('Slim Fit Dress Shirt, White'), 'tops', 'a dress shirt is a top');
+  assert.equal(guessKind('Leather Dress Shoes'), 'shoes');
+  assert.equal(guessKind('Wool Dress Pants'), 'bottoms');
   assert.equal(guessKind('Canvas Tote Bag'), 'bags');
   assert.equal(guessKind('Leather Belt, Brown'), 'accessories');
   assert.equal(guessKind('Topcoat'), 'outerwear', 'whole words: a topcoat is not a top');

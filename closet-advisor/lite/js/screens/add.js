@@ -5,21 +5,22 @@
 //                  result, check the details, save. The store's picture is downloaded and kept.
 import { html, render as paint, safeUrl } from '../../../js/lib/html.js';
 import { icon } from '../../../js/lib/icons.js';
-import { toast, withBusy } from '../../../js/lib/ui.js';
+import { toast, toastError, withBusy } from '../../../js/lib/ui.js';
 import { asStoreLink, checkItem, formFromDraft, linkFromDraft } from '../model.js';
 import { addItem } from '../store.js';
-import { downloadStoreImage, draftFromWeb, photoUrl, preparePhoto, web } from '../media.js';
+import { downloadStoreImage, draftFromWeb, photoUrl, preparePhoto, searchCopy, web } from '../media.js';
 import { clearErrors, itemFields, readItemFields, showErrors, storeLink } from '../views.js';
 
 const MAX_LISTINGS = 12;
 const MAX_PAGES = 8;
 
-// Where a photo goes for a photo search, by the engine the local server uses (as in the full app).
+// Where a photo goes for a photo search, by the engine the local server uses. Bing visual search
+// (the fallback with no vision model) currently asks for browser verification, so Lite doesn't
+// offer the photo search with it.
 const PHOTO_SENDS = {
-  google: "Sends this photo to Google Cloud Vision for a reverse image search, then searches Bing for what Google matched. Rotation's server doesn't keep the photo.",
-  claude: "Sends this photo to Anthropic's Claude to name the item, then searches Bing for that name. Rotation's server doesn't keep the photo.",
-  local: 'Sends this photo to a vision model on the computer running Rotation to name the item, then searches Bing for that name. The photo itself goes to no online service.',
-  bing: "Sends this photo to Microsoft Bing to recognize it. Rotation's server doesn't keep it.",
+  google: "Sends this photo to Google to find matching items online, then searches Bing Shopping for what Google found. Rotation doesn't keep a copy.",
+  claude: "Sends this photo to Anthropic's Claude to name the item, then searches Bing Shopping for that name. Rotation doesn't keep a copy.",
+  local: "Sends this photo to a vision model on the computer running Rotation to name the item, then searches Bing Shopping for that name. The photo doesn't go to any online service.",
 };
 
 const backHead = (title, back = '#/add') => html`<header class="back-head">
@@ -29,6 +30,15 @@ const backHead = (title, back = '#/add') => html`<header class="back-head">
 
 const failure = (title, body) => html`<div class="notice notice-warn" role="alert">${icon('warning')}<div class="stack stack-xs">
   <strong>${title}</strong>${body ? html`<span>${body}</span>` : ''}</div></div>`;
+
+// One short message for screen readers, instead of re-reading whole result lists.
+const announcer = html`<p class="visually-hidden" role="status" data-announce></p>`;
+const announce = (ctx, text) => {
+  const el = ctx.main.querySelector('[data-announce]');
+  if (el) el.textContent = text;
+};
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // ---------- The choice ----------
 
@@ -42,7 +52,7 @@ export async function renderChoice(ctx) {
         <li>
           <a class="lite-way" href="#/add/photo">
             <span class="lite-way-icon">${icon('camera')}</span>
-            <span class="lite-way-text"><strong>Take a photo</strong><span>Snap it, give it a name, done. Your photo stays in this browser.</span></span>
+            <span class="lite-way-text"><strong>Take a photo</strong><span>Snap it, give it a name, done. Your photo stays in this browser unless you choose to search online with it.</span></span>
             ${icon('chevron-right')}
           </a>
         </li>
@@ -59,7 +69,7 @@ export async function renderChoice(ctx) {
   const { live } = await web.status();
   if (!ctx.live() || live) return;
   const note = ctx.main.querySelector('[data-search-note]');
-  note.textContent = 'Needs Rotation running on your computer (npm start).';
+  note.textContent = 'Not available on this site.';
   note.hidden = false;
 }
 
@@ -70,6 +80,8 @@ export async function renderPhoto(ctx) {
   ctx.setTitle('Take a photo');
   let photo = null;
   let link = null; // a store page the person picked from a photo search
+  // On a phone the camera and the photo library are different; on a computer both open the same picker.
+  const touch = window.matchMedia?.('(pointer: coarse)').matches ?? false;
 
   const pickStep = (error = null) => {
     paint(
@@ -78,12 +90,17 @@ export async function renderPhoto(ctx) {
         <div class="lite-capture">
           <span class="lite-capture-art">${icon('camera')}</span>
           <p>Lay the item flat or hang it up, in good light, with nothing else in the picture.</p>
-          <label class="btn btn-primary btn-block lite-file">${icon('camera')}Take a photo
-            <input class="visually-hidden" type="file" accept="image/*" capture="environment" data-file>
-          </label>
-          <label class="btn btn-secondary btn-block lite-file">${icon('image')}Choose from your photos
-            <input class="visually-hidden" type="file" accept="image/*" data-file>
-          </label>
+          ${touch
+            ? html`<label class="btn btn-primary btn-block lite-file">${icon('camera')}Take a photo
+                  <input class="visually-hidden" type="file" accept="image/*" capture="environment" data-file>
+                </label>
+                <label class="btn btn-secondary btn-block lite-file">${icon('image')}Choose from your photos
+                  <input class="visually-hidden" type="file" accept="image/*" data-file>
+                </label>`
+            : html`<label class="btn btn-primary btn-block lite-file">${icon('image')}Choose a photo
+                  <input class="visually-hidden" type="file" accept="image/*" data-file>
+                </label>
+                <p class="small muted">Pick a photo of the item from your computer.</p>`}
           <p class="small muted" data-busy hidden role="status">Getting your photo ready…</p>
           ${error ? failure("This photo can't be used", error) : ''}
         </div>`,
@@ -98,7 +115,9 @@ export async function renderPhoto(ctx) {
           try {
             photo = await preparePhoto(file);
           } catch (err) {
-            if (ctx.live()) pickStep(err?.message || 'Choose another photo.');
+            if (!ctx.live()) return;
+            pickStep(err?.message || 'Choose another photo.');
+            ctx.main.focus({ preventScroll: true });
             return;
           }
           if (ctx.live()) await nameStep();
@@ -112,13 +131,15 @@ export async function renderPhoto(ctx) {
     link = null;
     const { live, photoEngine } = await web.status();
     if (!ctx.live()) return;
+    const lookupOn = live && Boolean(PHOTO_SENDS[photoEngine]);
     paint(
       ctx.main,
       html`${backHead('Name it')}
+        ${announcer}
         <div class="lite-detail">
           <div class="stack stack-sm">
             <div class="media is-photo media-wide"><img src="${safeUrl(photoUrl(photo))}" alt="Your photo"></div>
-            <button type="button" class="btn btn-ghost btn-sm" data-retake>${icon('camera')}Use a different photo</button>
+            <button type="button" class="btn btn-ghost" data-retake>${icon('camera')}Use a different photo</button>
           </div>
           <div class="stack">
             <form class="stack" data-save novalidate>
@@ -126,13 +147,13 @@ export async function renderPhoto(ctx) {
               <p class="small muted" data-link-note hidden></p>
               <button type="submit" class="btn btn-primary btn-block">${icon('check')}Save to my closet</button>
             </form>
-            ${live
+            ${lookupOn
               ? html`<section class="panel stack stack-sm" aria-labelledby="lookup-heading">
                   <h2 id="lookup-heading">Not sure what it's called?</h2>
                   <p class="small muted">Search online with this photo and pick the closest match. Rotation fills in the name for you.</p>
-                  <p class="small">${PHOTO_SENDS[photoEngine] ?? PHOTO_SENDS.bing}</p>
-                  <button type="button" class="btn btn-secondary" data-lookup>${icon('search')}Search online with this photo</button>
-                  <div data-lookup-results aria-live="polite"></div>
+                  <p class="small" id="lookup-sends">${PHOTO_SENDS[photoEngine]}</p>
+                  <button type="button" class="btn btn-secondary" data-lookup aria-describedby="lookup-sends">${icon('search')}Search online with this photo</button>
+                  <div data-lookup-results></div>
                 </section>`
               : ''}
           </div>
@@ -140,7 +161,14 @@ export async function renderPhoto(ctx) {
     );
     const form = ctx.main.querySelector('[data-save]');
     form.querySelector('input[name="name"]').focus();
-    ctx.main.querySelector('[data-retake]').addEventListener('click', () => pickStep(), { signal: ctx.signal });
+    ctx.main.querySelector('[data-retake]').addEventListener(
+      'click',
+      () => {
+        pickStep();
+        ctx.main.focus({ preventScroll: true });
+      },
+      { signal: ctx.signal },
+    );
     form.addEventListener(
       'submit',
       (event) => {
@@ -149,9 +177,14 @@ export async function renderPhoto(ctx) {
         const checked = checkItem(readItemFields(form));
         if (!checked.ok) return showErrors(form, checked.errors);
         withBusy(form.querySelector('[type="submit"]'), async () => {
-          await addItem({ ...checked.value, photo, photoFrom: 'camera', addedBy: 'photo', link });
+          try {
+            await addItem({ ...checked.value, photo, photoFrom: 'camera', addedBy: 'photo', link });
+          } catch (error) {
+            toastError(error, "Your browser couldn't save this item. Try again.");
+            return;
+          }
           toast(`Added ${checked.value.name} to your closet.`);
-          ctx.go('#/closet');
+          if (ctx.live()) ctx.go('#/closet');
         });
       },
       { signal: ctx.signal },
@@ -163,13 +196,28 @@ export async function renderPhoto(ctx) {
       () =>
         withBusy(lookup, async () => {
           const box = ctx.main.querySelector('[data-lookup-results]');
-          paint(box, html`<p class="small muted" role="status">Searching…</p>`);
-          const res = await web.searchImage({ blob: photo });
+          paint(box, html`<p class="small muted">Searching…</p>`);
+          announce(ctx, 'Searching…');
+          let res;
+          try {
+            res = await web.searchImage({ blob: await searchCopy(photo) });
+          } catch {
+            res = { status: 'invalid', reason: "This photo couldn't be prepared for the search." };
+          }
           if (!ctx.live()) return;
-          if (res.status !== 'ok' && res.status !== 'no_match') return paint(box, failure("The photo search didn't work", res.reason));
+          if (res.status !== 'ok' && res.status !== 'no_match') {
+            paint(box, failure("The photo search didn't work", 'Type the name yourself above, or try again later.'));
+            console.warn('Photo search:', res.reason);
+            return;
+          }
           const rows = resultRows(res);
-          if (!rows.length) return paint(box, html`<p class="small">No matches came up. Type the name yourself above.</p>`);
+          if (!rows.length) {
+            paint(box, html`<p class="small">No matches came up. Type the name yourself above.</p>`);
+            announce(ctx, 'No matches came up.');
+            return;
+          }
           paint(box, resultList(rows, 'Pick the closest match'));
+          announce(ctx, `${plural(rows.length, 'match', 'matches')} found.`);
           wirePicks(ctx, box, rows, async (row) => {
             const draft = row.listing
               ? draftFromWeb({ listing: row.listing, query: res.query ?? null, via: 'photo', now: Date.now() })
@@ -226,14 +274,13 @@ function wirePicks(ctx, box, rows, onPick) {
 /** "Search online": words or a store link, then pick a result and save it. */
 export async function renderSearch(ctx) {
   ctx.setTitle('Search online');
-  const { live, reason } = await web.status();
+  const { live } = await web.status();
   if (!ctx.live()) return;
   if (!live) {
     paint(
       ctx.main,
       html`${backHead('Search online')}
-        ${failure('Search online needs Rotation running on your computer', reason)}
-        <p>You can still add clothes with a photo. It works without the server.</p>
+        ${failure("Online search isn't available here", "This copy of Rotation Lite can't search stores. You can still add anything you own by taking a photo of it.")}
         <div class="button-row"><a class="btn btn-primary" href="#/add/photo">${icon('camera')}Take a photo instead</a></div>`,
     );
     return;
@@ -241,45 +288,70 @@ export async function renderSearch(ctx) {
 
   let rows = [];
   let lastQuery = '';
+  // Every search and every pick takes a number; an answer that arrives after a newer one is dropped.
+  let turn = 0;
+  const current = (mine) => ctx.live() && mine === turn;
 
   paint(
     ctx.main,
     html`${backHead('Search online')}
+      ${announcer}
       <form class="stack stack-sm" role="search" data-search novalidate>
         <label class="field-label" for="search-q">What is it? Or paste a link from a store</label>
         <div class="lite-search">
           <input class="input" id="search-q" name="q" type="search" enterkeyhint="search" autocomplete="off"
-            placeholder="For example: black Levi's 501 jeans">
+            placeholder="For example: black Levi's 501 jeans" aria-describedby="search-hint">
           <button type="submit" class="btn btn-primary">${icon('search')}Search</button>
         </div>
-        <p class="field-hint">Brand and color help: "white Nike Air Force 1" finds more than "shoes".</p>
+        <p class="field-hint" id="search-hint">Brand and color help: "white Nike Air Force 1" finds more than "shoes". Rotation's server on your computer looks this up on Bing Shopping and the web, or opens the store link for you; result pictures load from the stores' sites.</p>
       </form>
-      <div class="stack" data-results aria-live="polite"></div>`,
+      <div class="stack" data-results></div>`,
   );
   const form = ctx.main.querySelector('[data-search]');
   const input = form.querySelector('input');
   const box = ctx.main.querySelector('[data-results]');
   input.focus();
 
+  const showFailure = (title, body) => {
+    paint(box, failure(title, body));
+    input.focus();
+  };
+
   const showResults = () => {
+    if (!lastQuery) {
+      paint(box, '');
+      return;
+    }
     if (!rows.length) {
       paint(box, html`<p>Nothing came up for “${lastQuery}”. Try fewer or different words.</p>`);
+      announce(ctx, 'Nothing came up.');
       return;
     }
     paint(box, resultList(rows, `Results for “${lastQuery}”`));
+    announce(ctx, `${plural(rows.length, 'result')} for ${lastQuery}.`);
     wirePicks(ctx, box, rows, async (row) => {
+      const mine = ++turn;
       if (row.listing) return confirmStep(draftFromWeb({ listing: row.listing, query: lastQuery, via: 'search', now: Date.now() }), row.listing.priceText);
       // A web page: read it for its picture and price; if it can't be read, use what the search said.
       const page = await web.lookup({ url: row.result.url });
-      if (!ctx.live()) return;
+      if (!current(mine)) return;
       const draft = page.status === 'found' ? draftFromWeb({ page: page.page, via: 'page', now: Date.now() }) : null;
       return confirmStep(draft ?? draftFromWeb({ result: row.result, query: lastQuery, via: 'search', now: Date.now() }), null);
     });
   };
 
+  const backToSearch = () => {
+    form.hidden = false;
+    showResults();
+    input.select();
+    input.focus();
+  };
+
   const confirmStep = (draft, priceText) => {
     if (!draft) {
-      paint(box, failure("That result can't be used", 'Pick another one, or search again.'));
+      paint(box, html`${failure("That result can't be used", 'Pick another one, or search again.')}
+        <button type="button" class="btn btn-secondary" data-back-results>${lastQuery ? 'Back to results' : 'Search again'}</button>`);
+      box.querySelector('[data-back-results]').addEventListener('click', backToSearch, { signal: ctx.signal });
       return;
     }
     const values = formFromDraft(draft);
@@ -299,21 +371,15 @@ export async function renderSearch(ctx) {
           ${itemFields(values, 'web')}
           ${draft.imageUrl ? html`<p class="small muted">The picture is downloaded and kept in this browser with the item.</p>` : ''}
           <button type="submit" class="btn btn-primary btn-block">${icon('check')}Save to my closet</button>
-          <button type="button" class="btn btn-ghost btn-block" data-back-results>Back to results</button>
+          <button type="button" class="btn btn-ghost btn-block" data-back-results>${lastQuery ? 'Back to results' : 'Search again'}</button>
         </form>
       </div>`,
     );
     const save = box.querySelector('[data-save]');
+    const back = box.querySelector('[data-back-results]');
     save.querySelector('input[name="name"]').focus();
-    box.querySelector('[data-back-results]').addEventListener(
-      'click',
-      () => {
-        form.hidden = false;
-        showResults();
-        input.focus();
-      },
-      { signal: ctx.signal },
-    );
+    announce(ctx, 'Check the details, then save.');
+    back.addEventListener('click', backToSearch, { signal: ctx.signal });
     save.addEventListener(
       'submit',
       (event) => {
@@ -322,14 +388,22 @@ export async function renderSearch(ctx) {
         const checked = checkItem(readItemFields(save));
         if (!checked.ok) return showErrors(save, checked.errors);
         withBusy(save.querySelector('[type="submit"]'), async () => {
-          const photo = await downloadStoreImage(draft.imageUrl);
-          await addItem({ ...checked.value, photo, photoFrom: photo ? 'store' : null, addedBy: 'online', link });
-          toast(
-            photo || !draft.imageUrl
-              ? `Added ${checked.value.name} to your closet.`
-              : `Added ${checked.value.name}. The store's picture couldn't be downloaded, so it has none.`,
-          );
-          ctx.go('#/closet');
+          // The picture can take a while; going back meanwhile would still save this item.
+          back.disabled = true;
+          try {
+            const photo = await downloadStoreImage(draft.imageUrl);
+            await addItem({ ...checked.value, photo, photoFrom: photo ? 'store' : null, addedBy: 'online', link });
+            toast(
+              photo || !draft.imageUrl
+                ? `Added ${checked.value.name} to your closet.`
+                : `Added ${checked.value.name}. The store's picture couldn't be downloaded, so it has none.`,
+            );
+            if (ctx.live()) ctx.go('#/closet');
+          } catch (error) {
+            toastError(error, "Your browser couldn't save this item. Try again.");
+          } finally {
+            back.disabled = false;
+          }
         });
       },
       { signal: ctx.signal },
@@ -346,20 +420,34 @@ export async function renderSearch(ctx) {
         input.focus();
         return;
       }
+      const mine = ++turn;
       withBusy(form.querySelector('[type="submit"]'), async () => {
-        paint(box, html`<p class="muted" role="status">Searching…</p>`);
+        paint(box, html`<p class="muted">Searching…</p>`);
+        announce(ctx, 'Searching…');
         const url = asStoreLink(query);
         if (url) {
           const res = await web.lookup({ url });
-          if (!ctx.live()) return;
-          if (res.status === 'found') return confirmStep(draftFromWeb({ page: res.page, via: 'page', now: Date.now() }), null);
-          paint(box, failure("That link didn't work", res.reason));
+          if (!current(mine)) return;
+          if (res.status === 'found') {
+            rows = [];
+            lastQuery = '';
+            return confirmStep(draftFromWeb({ page: res.page, via: 'page', now: Date.now() }), null);
+          }
+          // The server's own reasons talk about its setup; Lite says what to do instead.
+          if (res.status !== 'invalid_url') console.warn('Store link:', res.reason);
+          showFailure(
+            "That link didn't work",
+            res.status === 'invalid_url' && res.reason
+              ? res.reason
+              : "Rotation Lite couldn't read this store's page. Try typing the item's name instead, or add it with a photo.",
+          );
           return;
         }
         const res = await web.search({ query });
-        if (!ctx.live()) return;
+        if (!current(mine)) return;
         if (res.status !== 'ok') {
-          paint(box, failure("The search didn't work", res.reason));
+          console.warn('Search:', res.reason);
+          showFailure("The search didn't work", 'Try again in a moment, or add the item with a photo.');
           return;
         }
         lastQuery = query;

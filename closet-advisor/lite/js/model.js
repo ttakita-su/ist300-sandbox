@@ -63,7 +63,10 @@ const CATEGORY_KIND = { sneaker: 'shoes', watch: 'accessories' };
  * @returns {string|null} a kind id, or null when nothing fits
  */
 export function guessKind(text, hint = {}) {
-  const words = String(text ?? '').toLowerCase();
+  // "Dress" as a describing word ("dress shirt", "dress shoes") doesn't make it a dress.
+  const words = String(text ?? '')
+    .toLowerCase()
+    .replace(/\bdress(?=[\s-]+(shirts?|shoes?|pants|trousers|slacks|socks|boots?|watch(es)?|belts?|coats?|jackets?|blazers?|shorts)\b)/g, ' ');
   for (const [kind, pattern] of KIND_WORDS) if (pattern.test(words)) return kind;
   if (hint.type && TYPE_KIND[hint.type]) return TYPE_KIND[hint.type];
   if (hint.category && CATEGORY_KIND[hint.category]) return CATEGORY_KIND[hint.category];

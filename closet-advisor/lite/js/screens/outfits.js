@@ -1,7 +1,7 @@
 // Rotation Lite: outfits. A list, one outfit, and the editor: name it and tap the items.
 import { html, raw, render as paint } from '../../../js/lib/html.js';
 import { icon } from '../../../js/lib/icons.js';
-import { confirmDialog, toast, withBusy } from '../../../js/lib/ui.js';
+import { confirmDialog, toast, toastError, withBusy } from '../../../js/lib/ui.js';
 import { LIMITS, checkOutfit } from '../model.js';
 import { deleteOutfit, getOutfit, listItems, listOutfits, saveOutfit } from '../store.js';
 import { clearErrors, itemLine, itemTile, picture, showErrors } from '../views.js';
@@ -25,7 +25,7 @@ export async function renderList(ctx) {
           <h2>No outfits yet</h2>
           ${canMake
             ? html`<p>Pick two or more things from your closet that you'd wear together, and give the outfit a name.</p>
-                <div class="button-row"><a class="btn btn-primary" href="#/outfits/new">${icon('plus')}Make an outfit</a></div>`
+                <div class="button-row"><a class="btn btn-primary" href="#/outfits/new">${icon('plus')}New outfit</a></div>`
             : html`<p>An outfit needs at least two items. ${items.length ? 'Add one more item to your closet first.' : 'Add some clothes to your closet first.'}</p>
                 <div class="button-row"><a class="btn btn-primary" href="#/add">${icon('plus')}Add clothes</a></div>`}
         </section>`,
@@ -96,9 +96,14 @@ export async function renderOutfit(ctx) {
         tone: 'danger',
       });
       if (!ok) return;
-      await deleteOutfit(outfit.id);
+      try {
+        await deleteOutfit(outfit.id);
+      } catch (error) {
+        toastError(error, "Your browser couldn't delete this outfit. Try again.");
+        return;
+      }
       toast(`Deleted ${outfit.name}.`);
-      ctx.go('#/outfits');
+      if (ctx.live()) ctx.go('#/outfits');
     },
     { signal: ctx.signal },
   );
@@ -182,11 +187,23 @@ export async function renderEditor(ctx) {
       event.preventDefault();
       clearErrors(form);
       const checked = checkOutfit({ name: form.elements.name.value, itemIds: picked() }, new Set(items.map((i) => i.id)));
-      if (!checked.ok) return showErrors(form, checked.errors);
+      if (!checked.ok) {
+        showErrors(form, checked.errors);
+        // The picker's message also goes in the always-visible bar, which announces it.
+        if (checked.errors.items) count.textContent = checked.errors.items;
+        if (!checked.errors.name && checked.errors.items) form.querySelector('input[name="pick"]')?.focus();
+        return;
+      }
       withBusy(form.querySelector('[type="submit"]'), async () => {
-        const saved = await saveOutfit({ id: outfit?.id, ...checked.value });
-        toast(editing ? 'Saved the outfit.' : `Made ${saved.name}.`);
-        ctx.go(`#/outfit/${encodeURIComponent(saved.id)}`);
+        let saved;
+        try {
+          saved = await saveOutfit({ id: outfit?.id, ...checked.value });
+        } catch (error) {
+          toastError(error, "Your browser couldn't save the outfit. Try again.");
+          return;
+        }
+        toast(`Saved ${saved.name}.`);
+        if (ctx.live()) ctx.go(`#/outfit/${encodeURIComponent(saved.id)}`);
       });
     },
     { signal: ctx.signal },

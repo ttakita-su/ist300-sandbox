@@ -65,7 +65,14 @@ async function route() {
   const { signal } = controller;
   releasePhotos();
 
-  const path = decodeURIComponent(location.hash.replace(/^#/, '').split('?')[0]) || '/';
+  const rawPath = location.hash.replace(/^#/, '').split('?')[0];
+  let path;
+  try {
+    // A hash that isn't a route (such as #main) opens the closet.
+    path = rawPath.startsWith('/') ? decodeURIComponent(rawPath) : '/';
+  } catch {
+    path = '\u0000'; // a malformed %-escape: Not found
+  }
   let match = null;
   let tab = null;
   let screen = notFound;

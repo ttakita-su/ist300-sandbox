@@ -1,18 +1,25 @@
 // Rotation Lite: photos and the online lookup. Browser only.
 //
 // Photos are re-encoded as new JPEGs before they are kept, so EXIF data (location, camera) is
-// gone. Store images are downloaded by the local server, never hot-linked, then re-encoded too.
+// gone. A store picture that is kept is downloaded through the local server and re-encoded too;
+// thumbnails in a result list load straight from the store's site, with no referrer.
 // Online lookups use the full app's local server (npm start); without it they answer
 // 'not_connected' with a sentence that says how to start it.
-import { decodeImage, reencode, release } from '../../js/engine/image.js';
+import { decodeImage, reencode, release, PROCESSING_EDGE } from '../../js/engine/image.js';
 import { validateStoreImageBlob, validateUploadBlob } from '../../js/server/validate-image.js';
-import { setApiRoot, webProvider } from '../../js/server/providers/web.browser.js';
+// A namespace import, so Lite still starts when a browser's service worker hands it an older copy
+// of this shared file without setApiRoot(): online search then just reads as not connected.
+import * as webBrowser from '../../js/server/providers/web.browser.js';
 import { draftFromWeb } from '../../js/engine/web-guess.js';
 
 // The server's api/ lives in the app's root folder, one level above lite/.
-setApiRoot(new URL('../../', import.meta.url));
+const pointed = typeof webBrowser.setApiRoot === 'function';
+if (pointed) webBrowser.setApiRoot(new URL('../../', import.meta.url));
 
-export const web = webProvider;
+const notConnected = async () => ({ status: 'not_connected', reason: null });
+export const web = pointed
+  ? webBrowser.webProvider
+  : { status: async () => ({ live: false, reason: null }), lookup: notConnected, search: notConnected, searchImage: notConnected, fetchImage: notConnected };
 export { draftFromWeb };
 
 const KEEP_EDGE = 1600;
@@ -34,6 +41,19 @@ async function recode(blob, mime) {
 export async function preparePhoto(file) {
   const { mime } = await validateUploadBlob(file);
   return recode(file, mime);
+}
+
+/**
+ * The smaller copy a photo search sends (768 px, as the full app sends), not the kept 1600 px one.
+ * @param {Blob} blob a photo from preparePhoto()
+ */
+export async function searchCopy(blob) {
+  const image = await decodeImage(blob, { mime: 'image/jpeg' });
+  try {
+    return (await reencode(image, { maxEdge: PROCESSING_EDGE, quality: 0.9 })).blob;
+  } finally {
+    release(image);
+  }
 }
 
 /**

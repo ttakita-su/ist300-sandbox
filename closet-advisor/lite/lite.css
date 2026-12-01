@@ -118,6 +118,7 @@
   cursor: pointer;
 }
 .lite-result:hover { background: var(--sunken); }
+.lite-result:focus-visible { outline-offset: -3px; }
 .lite-result[aria-busy="true"] { opacity: 0.6; }
 .lite-result-img {
   display: grid;

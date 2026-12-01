@@ -1,7 +1,7 @@
 // Rotation Lite: one item. Its picture and details, the outfits it's in, Edit and Delete.
 import { html, render as paint } from '../../../js/lib/html.js';
 import { icon } from '../../../js/lib/icons.js';
-import { confirmDialog, toast, withBusy } from '../../../js/lib/ui.js';
+import { confirmDialog, toast, toastError, withBusy } from '../../../js/lib/ui.js';
 import { colorLabel } from '../../../js/data/colors.js';
 import { checkItem, kindOne } from '../model.js';
 import { deleteItem, getItem, listOutfits, updateItem } from '../store.js';
@@ -65,7 +65,7 @@ export async function render(ctx) {
               ? html`<ul class="list">${inOutfits.map(
                   (o) => html`<li><a class="list-item" href="#/outfit/${encodeURIComponent(o.id)}">${icon('layers')}<span class="grow">${o.name}</span>${icon('chevron-right')}</a></li>`,
                 )}</ul>`
-              : html`<p class="muted">Not in any outfit yet. <a href="#/outfits/new">Make an outfit</a></p>`}
+              : html`<p class="muted">Not in any outfit yet. <a href="#/outfits/new">New outfit</a></p>`}
           </section>
         </div>
       </div>`,
@@ -89,9 +89,16 @@ export async function render(ctx) {
       const checked = checkItem(readItemFields(form));
       if (!checked.ok) return showErrors(form, checked.errors);
       withBusy(form.querySelector('[type="submit"]'), async () => {
-        await updateItem(item.id, checked.value);
+        try {
+          await updateItem(item.id, checked.value);
+        } catch (error) {
+          toastError(error, "Your browser couldn't save the changes. Try again.");
+          return;
+        }
         toast('Saved your changes.');
-        if (ctx.live()) await render(ctx);
+        if (!ctx.live()) return;
+        await render(ctx);
+        ctx.main.focus({ preventScroll: true });
       });
     },
     { signal: ctx.signal },
@@ -109,9 +116,14 @@ export async function render(ctx) {
         tone: 'danger',
       });
       if (!ok) return;
-      await deleteItem(item.id);
+      try {
+        await deleteItem(item.id);
+      } catch (error) {
+        toastError(error, "Your browser couldn't delete this item. Try again.");
+        return;
+      }
       toast(`Deleted ${item.name}.`);
-      ctx.go('#/closet');
+      if (ctx.live()) ctx.go('#/closet');
     },
     { signal: ctx.signal },
   );

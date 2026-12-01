@@ -28,7 +28,9 @@ export function picture(item, opts = {}) {
   const alt = opts.alt ?? item.name;
   const inner = item.photo
     ? html`<img src="${safeUrl(photoUrl(item.photo))}" alt="${alt}" decoding="async">`
-    : html`<div class="media-placeholder" role="img" aria-label="${alt}">${kindIcon(item.kind)}</div>`;
+    : alt
+      ? html`<div class="media-placeholder" role="img" aria-label="${alt}">${kindIcon(item.kind)}</div>`
+      : html`<div class="media-placeholder" aria-hidden="true">${kindIcon(item.kind)}</div>`;
   return html`<div class="${cx('media', item.photoFrom === 'camera' && 'is-photo', opts.wide && 'media-wide')}">${inner}</div>`;
 }
 

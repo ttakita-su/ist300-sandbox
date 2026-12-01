@@ -24,7 +24,19 @@ function openDb() {
       const db = request.result;
       for (const name of STORES) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      // A connection the browser drops (iOS does after a while in the background) is reopened on
+      // the next call instead of failing every call until a reload.
+      db.onclose = () => {
+        dbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
     request.onerror = () => resolve(null);
     request.onblocked = () => resolve(null);
   }).then((db) => {
@@ -46,21 +58,32 @@ const result = (request) =>
     request.onerror = () => reject(request.error);
   });
 
-async function all(store) {
+/** Runs `fn(db)`, opening the database again once if the old connection was closed. */
+async function withDb(fn) {
   const db = await openDb();
-  if (!db) return [...memory[store].values()];
-  return result(db.transaction(store).objectStore(store).getAll());
+  try {
+    return await fn(db);
+  } catch (error) {
+    if (!db || error?.name !== 'InvalidStateError') throw error;
+    dbPromise = null;
+    return fn(await openDb());
+  }
 }
 
-async function one(store, id) {
-  const db = await openDb();
-  if (!db) return memory[store].get(id) ?? null;
-  return (await result(db.transaction(store).objectStore(store).get(id))) ?? null;
+function all(store) {
+  return withDb(async (db) => (db ? result(db.transaction(store).objectStore(store).getAll()) : [...memory[store].values()]));
+}
+
+function one(store, id) {
+  return withDb(async (db) => (db ? ((await result(db.transaction(store).objectStore(store).get(id))) ?? null) : (memory[store].get(id) ?? null)));
 }
 
 /** Writes and deletes across stores in one transaction: { items: { put: [], del: [] }, outfits: ... }. */
-async function write(changes) {
-  const db = await openDb();
+function write(changes) {
+  return withDb((db) => writeTo(db, changes));
+}
+
+async function writeTo(db, changes) {
   if (!db) {
     for (const [store, { put = [], del = [] }] of Object.entries(changes)) {
       for (const record of put) memory[store].set(record.id, record);
@@ -83,6 +106,27 @@ const newestFirst = (a, b) => (b.addedAt ?? b.createdAt ?? '').localeCompare(a.a
 /** True when items are kept after the tab closes (IndexedDB opened). */
 export async function isSaved() {
   return (await openDb()) !== null;
+}
+
+/**
+ * Whether the browser has promised not to clear this site's data on its own (for example when the
+ * device is low on space). null when the browser can't say.
+ */
+export async function isKept() {
+  try {
+    return typeof navigator.storage?.persisted === 'function' ? await navigator.storage.persisted() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Asks the browser to keep this site's data; some grant it at once, some never. */
+function askToKeep() {
+  try {
+    navigator.storage?.persist?.().catch(() => {});
+  } catch {
+    // Only a request; nothing depends on the answer.
+  }
 }
 
 /** Every item, newest first. */
@@ -116,6 +160,7 @@ export async function addItem(fields) {
     updatedAt: stamp,
   };
   await write({ items: { put: [item] } });
+  askToKeep();
   return item;
 }
 

@@ -240,6 +240,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         console.log(`Items saved at port ${port} stay there. To get back to them, stop what is using port ${port} and run npm start again.`);
       }
       console.log(`Rotation is running at ${url}`);
+      console.log(`Rotation Lite is at ${url}lite/`);
       console.log('Live web lookups are on: product links and Bing search are fetched from this computer.');
       const onNetwork = !['127.0.0.1', 'localhost', '::1'].includes(host);
       if (vision?.engine === 'google') {

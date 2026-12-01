@@ -229,7 +229,7 @@ try {
 
   // Without the local server: search online says how to start it; photos still work.
   const { context: offline, page: still } = await openLite(plain.url, '/add/search');
-  assert.match(await still.locator('main').innerText(), /needs Rotation running on your computer/);
+  assert.match(await still.locator('main').innerText(), /Online search isn't available here/);
   await still.locator('a[href="#/add/photo"]').waitFor();
   await go(still, '/add');
   assert.ok(await still.locator('[data-search-note]').isVisible(), 'the Add screen notes that search needs the server');
