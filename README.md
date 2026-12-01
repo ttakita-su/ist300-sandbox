@@ -14,6 +14,7 @@ GitHub Pages serves the `main` branch from the repository root, so anything push
 ```
 .
 ├── index.html       landing page linking to every site
+├── portfolio/       personal page on my three projects, with the Chrome extension install guide
 ├── free-bet/        Free Bet Strategy Trainer — playable prototype
 │   └── extension/   its Chrome extension (side panel advisor, prototype)
 ├── prd/             Free Bet PRD, published as a web page

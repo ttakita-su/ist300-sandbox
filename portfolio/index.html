@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tomoyoshi Takita: Projects</title>
+  <meta name="description" content="Three projects by Tomoyoshi Takita: a Free Bet Blackjack trainer with a Chrome extension, the Twisted Takes movie and TV blog, and Rotation, a closet and shopping advisor.">
+  <style>
+    :root {
+      --bg: #F5F5F2;
+      --surface: #FFFFFF;
+      --ink: #17191F;
+      --muted: #555A66;
+      --rule: #DADAD3;
+      --felt: #1B4D3E;
+      --burgundy: #7A2944;
+      --indigo: #1E2148;
+      --signal: #C2410C;
+      --radius: 10px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html { -webkit-text-size-adjust: 100%; }
+    @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 1.0625rem;
+      line-height: 1.6;
+    }
+
+    a { color: inherit; text-underline-offset: 0.18em; }
+    a:hover { text-decoration-thickness: 2px; }
+    :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
+    img { display: block; max-width: 100%; height: auto; }
+
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 40px); }
+
+    .skip {
+      position: absolute; left: -999px; top: 0;
+      padding: 0.6rem 1rem; background: var(--ink); color: #fff; z-index: 10;
+    }
+    .skip:focus { left: 1rem; top: 1rem; }
+
+    /* ---------- Intro ---------- */
+    .intro { padding: clamp(3rem, 8vw, 6rem) 0 clamp(2.5rem, 6vw, 4rem); }
+    .intro__name {
+      margin: 0;
+      font-size: clamp(2.75rem, 1.6rem + 5vw, 5.5rem);
+      font-weight: 800;
+      line-height: 0.98;
+      letter-spacing: -0.035em;
+    }
+    .intro__text { margin: 1.25rem 0 0; max-width: 38rem; font-size: 1.1875rem; color: var(--muted); }
+    .intro__text strong { color: var(--ink); font-weight: 600; }
+
+    /* Three color chips that double as a table of contents. */
+    .toc { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 2rem 0 0; padding: 0; list-style: none; }
+    .toc a {
+      display: inline-flex; align-items: center; gap: 0.55rem;
+      min-height: 44px; padding: 0.45rem 1rem 0.45rem 0.8rem;
+      border: 1px solid var(--rule); border-radius: 999px;
+      background: var(--surface); text-decoration: none; font-weight: 600; font-size: 0.9375rem;
+    }
+    .toc a:hover { border-color: var(--ink); }
+    .toc span { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--c); }
+
+    /* ---------- Projects ---------- */
+    .project {
+      --c: var(--ink);
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+      gap: clamp(1.5rem, 4vw, 3.5rem);
+      align-items: start;
+      padding: clamp(2.5rem, 6vw, 4.5rem) 0;
+      border-top: 1px solid var(--rule);
+    }
+    .project:nth-of-type(even) .project__shot { order: 2; }
+    .project--felt { --c: var(--felt); }
+    .project--burgundy { --c: var(--burgundy); }
+    .project--indigo { --c: var(--indigo); }
+
+    /* Screenshot in a simple browser frame tinted with the project's color. */
+    .project__shot {
+      margin: 0;
+      overflow: hidden;
+      border: 1px solid var(--rule);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: 0 18px 40px -24px rgba(23, 25, 31, 0.45);
+    }
+    @media (min-width: 861px) { .project__shot { position: sticky; top: 2rem; } }
+    .project__bar {
+      display: flex; align-items: center; gap: 0.4rem;
+      height: 30px; padding: 0 0.8rem;
+      background: var(--c);
+    }
+    .project__bar i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, 0.45); }
+    .project__shot img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; }
+
+    .project__name {
+      margin: 0;
+      font-size: clamp(1.875rem, 1.4rem + 1.6vw, 2.5rem);
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.02em;
+      color: var(--c);
+    }
+    .project__what { margin: 0.6rem 0 1.25rem; font-size: 1.125rem; }
+    .project h3 { margin: 1.5rem 0 0.5rem; font-size: 1rem; font-weight: 700; }
+    .project ul.points { margin: 0; padding-left: 1.15rem; color: var(--muted); }
+    .project ul.points li + li { margin-top: 0.35rem; }
+    .project__stack { margin: 0; color: var(--muted); font-size: 0.9375rem; }
+
+    .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1.75rem 0 0; padding: 0; list-style: none; }
+    .btn {
+      display: inline-flex; align-items: center;
+      min-height: 44px; padding: 0.55rem 1.15rem;
+      border: 1px solid var(--c); border-radius: 6px;
+      font-weight: 600; font-size: 0.9375rem; text-decoration: none;
+    }
+    .btn--primary { background: var(--c); color: #fff; }
+    .btn--primary:hover { color: #fff; text-decoration: underline; }
+    .btn--plain { color: var(--c); background: var(--surface); }
+    .btn--plain:hover { background: var(--bg); }
+
+    /* ---------- Chrome extension install guide ---------- */
+    .install {
+      margin-top: 1.75rem;
+      padding: 1.25rem 1.35rem 1.4rem;
+      border: 1px solid var(--rule);
+      border-left: 4px solid var(--c);
+      border-radius: 0 var(--radius) var(--radius) 0;
+      background: var(--surface);
+    }
+    .install h3 { margin-top: 0; font-size: 1.125rem; }
+    .install > p { margin: 0 0 0.9rem; color: var(--muted); font-size: 0.9375rem; }
+    .steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+    .steps li {
+      position: relative;
+      padding-left: 2.4rem;
+      counter-increment: step;
+      font-size: 0.9688rem;
+    }
+    .steps li + li { margin-top: 0.75rem; }
+    .steps li::before {
+      content: counter(step);
+      position: absolute; left: 0; top: 0.05rem;
+      display: grid; place-items: center;
+      width: 1.6rem; height: 1.6rem; border-radius: 50%;
+      background: var(--c); color: #fff;
+      font-size: 0.8125rem; font-weight: 700;
+    }
+    code, kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.875em;
+      padding: 0.08em 0.35em;
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      background: var(--bg);
+      overflow-wrap: anywhere;
+    }
+    .install__note { margin: 1rem 0 0; padding-top: 0.9rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.875rem; }
+
+    footer { padding: 2.5rem 0 3rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.9375rem; }
+    footer p { margin: 0; }
+
+    @media (max-width: 860px) {
+      .project { grid-template-columns: 1fr; }
+      .project:nth-of-type(even) .project__shot { order: 0; }
+    }
+    @media (max-width: 480px) {
+      .actions .btn { flex: 1 1 100%; justify-content: center; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#projects">Skip to the projects</a>
+
+  <header class="intro wrap">
+    <h1 class="intro__name">Tomoyoshi Takita</h1>
+    <p class="intro__text">I'm a student at Syracuse University. These are three projects I've built: <strong>a blackjack trainer</strong> with its own Chrome extension, <strong>Twisted Takes</strong>, a movie and TV blog I run with my team, and <strong>Rotation</strong>, an app for your closet.</p>
+    <ul class="toc" aria-label="Projects on this page">
+      <li><a href="#free-bet" style="--c: var(--felt)"><span aria-hidden="true"></span>Free Bet Trainer</a></li>
+      <li><a href="#twisted-takes" style="--c: var(--burgundy)"><span aria-hidden="true"></span>Twisted Takes</a></li>
+      <li><a href="#rotation" style="--c: var(--indigo)"><span aria-hidden="true"></span>Rotation</a></li>
+    </ul>
+  </header>
+
+  <main id="projects" class="wrap">
+
+    <section class="project project--felt" id="free-bet" aria-labelledby="free-bet-name">
+      <figure class="project__shot">
+        <div class="project__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img src="images/free-bet.jpg" width="1280" height="800" alt="The Free Bet trainer's home screen: a green felt table with face-down dealer and player cards under the heading “A better decision. Every hand.”, a Start practicing button, and a list of how Free Bet differs from regular blackjack.">
+      </figure>
+      <div>
+        <h2 class="project__name" id="free-bet-name">Free Bet Blackjack Trainer</h2>
+        <p class="project__what">A practice table for Free Bet Blackjack. You play a hand, make your call, and it tells you right away whether that was the best play and why.</p>
+        <h3>What it does</h3>
+        <ul class="points">
+          <li>Deals random hands and grades every hit, stand, double and split against the strategy chart.</li>
+          <li>Keeps your hand history in the browser, so you can see which spots you keep missing.</li>
+          <li>Comes with a Chrome extension: type in your cards at an online table and the side panel shows the right play, for Free Bet or regular blackjack.</li>
+        </ul>
+        <h3>Built with</h3>
+        <p class="project__stack">HTML, CSS and JavaScript with no frameworks. The trainer and the extension share one strategy file, checked by 200 regression tests.</p>
+        <ul class="actions">
+          <li><a class="btn btn--primary" href="../free-bet/">Practice a hand</a></li>
+          <li><a class="btn btn--plain" href="../free-bet/extension/sidepanel.html">Try the extension in your browser</a></li>
+        </ul>
+
+        <div class="install" id="install-extension">
+          <h3>Install the Chrome extension</h3>
+          <p>The extension isn't in the Chrome Web Store yet, so you add it yourself in Developer mode. It takes about two minutes.</p>
+          <ol class="steps">
+            <li><a href="https://github.com/ttakita-su/ist300-sandbox/archive/refs/heads/main.zip">Download the ZIP file</a> from GitHub.</li>
+            <li>Unzip it. The extension is the <code>ist300-sandbox-main/free-bet/extension</code> folder.</li>
+            <li>In Chrome, type <code>chrome://extensions</code> in the address bar and turn on <strong>Developer mode</strong> (top right).</li>
+            <li>Click <strong>Load unpacked</strong> and choose the <code>extension</code> folder, the one with <code>manifest.json</code> inside.</li>
+            <li>Click the puzzle-piece icon in Chrome's toolbar and pin <strong>Blackjack Strategy Advisor</strong>. Click its icon, or press <kbd>⌘ Shift Y</kbd> on a Mac or <kbd>Ctrl Shift Y</kbd> on Windows, to open the side panel.</li>
+          </ol>
+          <p class="install__note">Keep the unzipped folder where it is: Chrome runs the extension from it. To update, download the ZIP again, replace the folder, and click the reload icon on the extension in <code>chrome://extensions</code>. Chrome may warn you about Developer mode extensions; that's normal for anything installed this way. <a href="https://github.com/ttakita-su/ist300-sandbox/tree/main/free-bet/extension">See the source</a>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="project project--burgundy" id="twisted-takes" aria-labelledby="twisted-takes-name">
+      <figure class="project__shot">
+        <div class="project__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img src="images/twisted-takes.jpg" width="1280" height="800" alt="The Twisted Takes home page: the headline “Strong opinions. Better watchlists.” above a dark Suggested reads carousel with an Up next list of articles and reviews.">
+      </figure>
+      <div>
+        <h2 class="project__name" id="twisted-takes-name">Twisted Takes</h2>
+        <p class="project__what">A movie and TV review blog run by a student team. Our short takes go out on TikTok, Instagram and YouTube; the blog is where they become full reviews.</p>
+        <h3>What it does</h3>
+        <ul class="points">
+          <li>Spoiler-free reviews sorted into genre guides, searchable by title, tag or mood and filterable by genre and format.</li>
+          <li>A rotating Suggested reads section on the home page, with an Up next list like a streaming site.</li>
+          <li>Links every review back to our social posts, and ends each one with a question for readers.</li>
+        </ul>
+        <h3>Built with</h3>
+        <p class="project__stack">Jekyll on GitHub Pages, plain CSS and JavaScript, plus a link checker and automated browser tests I run before publishing.</p>
+        <ul class="actions">
+          <li><a class="btn btn--primary" href="https://ttakita-su.github.io/ist444/twisted-takes/">Visit the blog</a></li>
+          <li><a class="btn btn--plain" href="https://www.tiktok.com/@twistedtakess_">Follow on TikTok</a></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="project project--indigo" id="rotation" aria-labelledby="rotation-name">
+      <figure class="project__shot">
+        <div class="project__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img src="images/rotation.jpg" width="1280" height="800" alt="Rotation's Discover screen: an “Ask for something” search box, then a Sneakers for you pick, a white low-top sneaker with an explanation of why it matches the shopper's style and budget, its price from two offers, and buttons to save it or see more like it.">
+      </figure>
+      <div>
+        <h2 class="project__name" id="rotation-name">Rotation</h2>
+        <p class="project__what">A closet and shopping advisor. Photograph what you own, and it suggests what goes with it and compares offers before you buy.</p>
+        <h3>What it does</h3>
+        <ul class="points">
+          <li>Builds a collection from photos of your clothes, and saves outfits made from them.</li>
+          <li>Recommends items that match your style, colors and budget, and explains each pick.</li>
+          <li>Looks up real products by link, name or photo when its local server is running.</li>
+        </ul>
+        <h3>Built with</h3>
+        <p class="project__stack">JavaScript modules with no frameworks, browser storage for your items, and a small Node server for live product lookups. This online copy runs in demo mode with a fictional catalog.</p>
+        <ul class="actions">
+          <li><a class="btn btn--primary" href="../closet-advisor/">Try the demo</a></li>
+          <li><a class="btn btn--plain" href="https://github.com/ttakita-su/ist300-sandbox/blob/main/closet-advisor/README.md">How it works</a></li>
+        </ul>
+      </div>
+    </section>
+
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p>Tomoyoshi Takita · <a href="https://github.com/ttakita-su">GitHub</a> · <a href="../">All my class projects</a></p>
+    </div>
+  </footer>
+</body>
+</html>
