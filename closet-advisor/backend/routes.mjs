@@ -251,7 +251,7 @@ export async function searchPhotoByName(vision, bing, bytes, mime, { now = Date.
  *   vision: photo identification by Claude or the local model (its `engine` says which), or null to use Bing visual search
  * @returns {(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, pathname: string) => Promise<void>}
  */
-export function createApiHandler({ upstream, allowedHosts, now = Date.now, vision = null }) {
+export function createApiHandler({ upstream, allowedHosts, publicOrigins = new Set(), now = Date.now, vision = null }) {
   const bing = createBing({ upstream, now });
   const status = liveStatus({ photo: vision ? (vision.engine ?? 'claude') : 'bing' });
   const photoCache = createCache({ ttlMs: 15 * 60 * 1000, maxEntries: 200, now });
@@ -313,7 +313,8 @@ export function createApiHandler({ upstream, allowedHosts, now = Date.now, visio
     const host = String(req.headers.host ?? '').toLowerCase();
     if (!allowedHosts.has(host)) return REFUSALS.host;
     const origin = req.headers.origin;
-    if (origin !== undefined && origin !== `http://${host}`) return REFUSALS.origin;
+    // The page's own origin: http on this computer, or the one https address in ROTATION_PUBLIC_URL.
+    if (origin !== undefined && origin !== `http://${host}` && !publicOrigins.has(origin)) return REFUSALS.origin;
     if (String(req.headers['sec-fetch-site'] ?? '').toLowerCase() === 'cross-site') return REFUSALS.origin;
     if (req.headers['x-rotation'] !== '1') return REFUSALS.header;
     return null;

@@ -727,3 +727,20 @@ test('Google and Claude together: Claude names the item, Google pages lead, and 
   assert.deepEqual(claudeOnly.pages, []);
   assert.equal((await createCombinedVision(googleNone, claudeDown).identify(new Uint8Array([1]), 'image/jpeg')).ok, false);
 });
+
+test('ROTATION_PUBLIC_URL: the server also answers at that one https address and accepts its origin', async () => {
+  const { publicAddress } = await import('../../backend/server.mjs');
+  assert.deepEqual(publicAddress('https://abc-def.trycloudflare.com'), { host: 'abc-def.trycloudflare.com', origin: 'https://abc-def.trycloudflare.com', url: 'https://abc-def.trycloudflare.com/' });
+  assert.equal(publicAddress(''), null);
+  assert.throws(() => publicAddress('http://abc.trycloudflare.com'), /https/);
+  assert.throws(() => publicAddress('https://user:pw@abc.trycloudflare.com'), /https/);
+  const app = await startAppServer({ port: 0, upstream: fixtureUpstream(), publicUrl: 'https://abc-def.trycloudflare.com' });
+  try {
+    const search = (headers) => send({ method: 'POST', path: '/api/search', port: app.port, headers: { 'Content-Type': 'application/json', 'X-Rotation': '1', ...headers }, body: JSON.stringify({ query: 'court classic' }) });
+    assert.notEqual((await search({ Host: 'abc-def.trycloudflare.com', Origin: 'https://abc-def.trycloudflare.com' })).status, 403, 'the public address is accepted');
+    assert.equal((await search({ Host: 'abc-def.trycloudflare.com', Origin: 'https://evil.example' })).status, 403, 'other sites are still refused');
+    assert.equal((await search({ Host: 'other.trycloudflare.com', Origin: 'https://other.trycloudflare.com' })).status, 403, 'other tunnel addresses are refused');
+  } finally {
+    await app.close();
+  }
+});

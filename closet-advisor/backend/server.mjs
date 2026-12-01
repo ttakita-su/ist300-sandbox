@@ -94,6 +94,24 @@ function localAddresses() {
   return out;
 }
 
+/**
+ * The one public https address a tunnel (for example Cloudflare's) forwards to this server, from
+ * ROTATION_PUBLIC_URL. Only https, and only its own host: no path tricks, no wildcards.
+ * @param {string|null|undefined} value
+ * @returns {{ host: string, origin: string, url: string } | null}
+ */
+export function publicAddress(value) {
+  if (!value) return null;
+  let url;
+  try {
+    url = new URL(String(value).trim());
+  } catch {
+    throw new Error(`ROTATION_PUBLIC_URL isn't an address: ${value}`);
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) throw new Error('ROTATION_PUBLIC_URL must be an https:// address with no user name or password.');
+  return { host: url.host.toLowerCase(), origin: url.origin, url: `${url.origin}/` };
+}
+
 const hostPort = (host, port) => (host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`).toLowerCase();
 
 /** Host header values this server answers to: loopback names, plus the bound address on a LAN. */
@@ -133,10 +151,16 @@ export function photoVisionFrom(env) {
  * @returns {Promise<{ server: http.Server, port: number, requestedPort: number, url: string, close: () => Promise<void> }>}
  *   port is the bound port; requestedPort the one asked for
  */
-export async function startAppServer({ port = DEFAULT_PORT, host = '127.0.0.1', upstream, portFallbacks = 0, vision = null } = {}) {
+export async function startAppServer({ port = DEFAULT_PORT, host = '127.0.0.1', upstream, portFallbacks = 0, vision = null, publicUrl = null } = {}) {
   const rootReal = await realpath(ROOT);
   const allowedHosts = new Set();
-  const handleApi = createApiHandler({ upstream: upstream ?? createUpstream(), allowedHosts, vision });
+  const publicOrigins = new Set();
+  const shared = publicAddress(publicUrl);
+  if (shared) {
+    allowedHosts.add(shared.host);
+    publicOrigins.add(shared.origin);
+  }
+  const handleApi = createApiHandler({ upstream: upstream ?? createUpstream(), allowedHosts, publicOrigins, vision });
 
   async function serveStatic(req, res, pathname) {
     const file = staticFile(pathname);
@@ -235,7 +259,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const host = String(values.host ?? process.env.HOST ?? '127.0.0.1');
   // Only the default port falls back to the next free one; a port that was asked for is kept.
   const portFallbacks = given === undefined ? PORT_FALLBACKS : 0;
-  startAppServer({ port, host, portFallbacks, vision })
+  const publicUrl = process.env.ROTATION_PUBLIC_URL || null;
+  startAppServer({ port, host, portFallbacks, vision, publicUrl })
     .then(({ url, port: bound }) => {
       if (bound !== port) {
         console.log(`Port ${port} is in use, so Rotation is using port ${bound} instead.`);
@@ -244,8 +269,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       }
       console.log(`Rotation is running at ${url}`);
       console.log(`Rotation Lite is at ${url}lite/`);
+      const shared = publicAddress(publicUrl);
+      if (shared) {
+        console.log(`Also answering at ${shared.url} (ROTATION_PUBLIC_URL), so anyone with that address can use it: Rotation Lite is at ${shared.url}lite/`);
+      }
       console.log('Live web lookups are on: product links and Bing search are fetched from this computer.');
-      const onNetwork = !['127.0.0.1', 'localhost', '::1'].includes(host);
+      const onNetwork = Boolean(shared) || !['127.0.0.1', 'localhost', '::1'].includes(host);
       if (vision?.engine === 'google-claude') {
         console.log(`Photo search is on: when someone presses its search button, Google Cloud Vision does a reverse image search and Claude (${vision.model.split(' + ')[1]}) names the item, then Bing Shopping is searched for that name.`);
         if (onNetwork) {
