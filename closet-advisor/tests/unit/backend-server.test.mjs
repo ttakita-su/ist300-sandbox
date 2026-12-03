@@ -62,7 +62,7 @@ test('POST /api/lens with Claude: it names the item, then Bing is searched for t
   const lens = (body, engine = 'claude') => send({ method: 'POST', path: '/api/lens', port: claude.port, headers: { 'Content-Type': 'image/jpeg', 'X-Rotation': '1', 'X-Rotation-Photo-Engine': engine }, body });
   try {
     const status = await send({ path: '/api/status.json', port: claude.port });
-    assert.deepEqual(status.json, { live: true, version: 1, engines: { lookup: 'page', search: 'bing', photo: 'claude' } });
+    assert.deepEqual(status.json, { live: true, version: 1, engines: { lookup: 'page', search: 'bing', photo: 'claude', outfits: null } });
 
     const photo = fixtureImage('/court-classic-white.jpg');
     const found = await lens(photo);
@@ -189,7 +189,7 @@ test('POST /api/lens with the local model: it names the item, then Bing is searc
   const lens = (body, engine = 'local') => send({ method: 'POST', path: '/api/lens', port: local.port, headers: { 'Content-Type': 'image/jpeg', 'X-Rotation': '1', 'X-Rotation-Photo-Engine': engine }, body });
   try {
     const status = await send({ path: '/api/status.json', port: local.port });
-    assert.deepEqual(status.json, { live: true, version: 1, engines: { lookup: 'page', search: 'bing', photo: 'local' } });
+    assert.deepEqual(status.json, { live: true, version: 1, engines: { lookup: 'page', search: 'bing', photo: 'local', outfits: null } });
 
     const photo = fixtureImage('/court-classic-white.jpg');
     const found = await lens(photo);
@@ -398,7 +398,7 @@ test('GET /api/status.json says live, while the committed file says demo mode', 
   assert.equal(res.status, 200);
   assert.equal(res.headers['content-type'], 'application/json; charset=utf-8');
   assert.equal(res.headers['cache-control'], 'no-store');
-  assert.deepEqual(res.json, { live: true, version: 1, engines: { lookup: 'page', search: 'bing', photo: 'bing' } });
+  assert.deepEqual(res.json, { live: true, version: 1, engines: { lookup: 'page', search: 'bing', photo: 'bing', outfits: null } });
   const committed = JSON.parse(await readFile(new URL('../../api/status.json', import.meta.url), 'utf8'));
   assert.deepEqual(committed, { live: false });
 });
@@ -779,5 +779,43 @@ test('POST /api/lens in exact mode (Rotation Lite): only Google\'s own matches w
     }
   } finally {
     await server.close();
+  }
+});
+
+test('POST /api/outfits: Rotation AI outfits from a fake generator; status says so; without a key there is no route', async () => {
+  const calls = [];
+  const outfits = {
+    engine: 'claude',
+    model: 'fake',
+    suggest: async (items, opts) => {
+      calls.push({ items, opts });
+      return { ok: true, outfits: [{ name: 'Weekend', itemIds: ['a', 'b'], why: 'Navy and white always work.' }] };
+    },
+  };
+  const server = await startAppServer({ port: 0, upstream: fixtureUpstream(), outfits });
+  const post = (port, body) => send({ method: 'POST', path: '/api/outfits', port, headers: { 'Content-Type': 'application/json', 'X-Rotation': '1' }, body: JSON.stringify(body) });
+  try {
+    assert.equal((await send({ path: '/api/status.json', port: server.port })).json.engines.outfits, 'claude');
+    const items = [{ id: 'a', name: 'Navy tee', kind: 'tops', color: 'navy' }, { id: 'b', name: 'White jeans', kind: 'bottoms', color: 'white' }];
+    const got = await post(server.port, { items, count: 2 });
+    assert.equal(got.status, 200);
+    assert.deepEqual(got.json, { status: 'ok', engine: 'claude', outfits: [{ name: 'Weekend', itemIds: ['a', 'b'], why: 'Navy and white always work.' }] });
+    assert.deepEqual(calls[0].items, items);
+    assert.equal(calls[0].opts.count, 2);
+
+    outfits.suggest = async () => ({ ok: false, status: 'unavailable', code: 'local_limit' });
+    const limited = (await post(server.port, { items })).json;
+    assert.equal(limited.status, 'unavailable');
+    assert.match(limited.reason, SENTENCE);
+    assert.match(limited.reason, /60 times/);
+  } finally {
+    await server.close();
+  }
+  const plain = await startAppServer({ port: 0, upstream: fixtureUpstream() });
+  try {
+    assert.equal((await send({ path: '/api/status.json', port: plain.port })).json.engines.outfits, null);
+    assert.equal((await post(plain.port, { items: [] })).status, 404);
+  } finally {
+    await plain.close();
   }
 });

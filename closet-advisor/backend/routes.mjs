@@ -15,6 +15,7 @@ import { createCache } from './net.mjs';
 import { extractProduct, looksLikeProduct, mergeShopifyProduct, shopifyProductJsonUrl, toPage } from './extract.mjs';
 import { cleanQuery, createBing } from './bing.mjs';
 import { PHOTOS_PER_HOUR } from './claude-vision.mjs';
+import { OUTFITS_PER_HOUR } from './claude-outfits.mjs';
 
 export const JSON_BODY_LIMIT = 16 * 1024;
 export const IMAGE_BODY_LIMIT = 6 * 1024 * 1024;
@@ -23,8 +24,22 @@ export const IMAGE_BODY_LIMIT = 6 * 1024 * 1024;
  * What GET /api/status.json says when this server answers (the committed file says { live: false }).
  * @param {{ photo: 'claude' | 'local' | 'bing' }} [engines] who names the item in a photo
  */
-export function liveStatus({ photo = 'bing' } = {}) {
-  return { live: true, version: 1, engines: { lookup: 'page', search: 'bing', photo } };
+export function liveStatus({ photo = 'bing', outfits = null } = {}) {
+  return { live: true, version: 1, engines: { lookup: 'page', search: 'bing', photo, outfits } };
+}
+
+// What a failed outfit request means for the person, as a sentence.
+function outfitFailure(result) {
+  const code = result.code;
+  if (code === 'too_few') return { status: 'invalid', reason: 'Add at least two items to your closet first.' };
+  if (code === 'too_many') return { status: 'invalid', reason: 'Rotation AI can look at up to 200 items at a time.' };
+  if (code === 'invalid') return { status: 'invalid', reason: "Rotation AI couldn't read these items. Reload the page and try again." };
+  if (code === 'local_limit') return { status: 'unavailable', reason: `Rotation AI has made outfits ${OUTFITS_PER_HOUR} times in the last hour, its limit to keep costs down. Try again later.` };
+  if (code === 'refused' || code === 'no_outfits') return { status: 'no_match', reason: "Rotation AI couldn't put outfits together from these items. Try again, or add a few more clothes." };
+  if (code === 'key') return { status: 'unavailable', reason: "Claude's API didn't accept the key. Check ANTHROPIC_API_KEY, then restart the server." };
+  if (code === 'rate_limited') return { status: 'unavailable', reason: "Claude's API is limiting requests from this key. Wait a minute, then try again." };
+  if (code === 'sdk_missing') return { status: 'unavailable', reason: 'The Anthropic SDK is missing. Run npm install, then restart the server.' };
+  return { status: 'unavailable', reason: "Rotation AI couldn't make outfits just now. Try again in a moment." };
 }
 
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -255,16 +270,29 @@ export async function searchPhotoByName(vision, bing, bytes, mime, { now = Date.
 }
 
 /**
+ * POST /api/outfits: { items: [{ id, name, kind, color }], count? } -> outfits from Claude, each
+ * { name, itemIds, why }, using only the items sent.
+ * @param {{ engine: string, suggest: Function }} outfits from createClaudeOutfits()
+ * @param {{ items?: unknown, count?: unknown }} args
+ */
+export async function suggestOutfits(outfits, args) {
+  const result = await outfits.suggest(args.items, { count: Number.isInteger(args.count) ? args.count : 3, timeoutMs: SEARCH_BUDGET_MS });
+  if (!result.ok) return outfitFailure(result);
+  return { status: 'ok', engine: outfits.engine ?? 'claude', outfits: result.outfits };
+}
+
+/**
  * The /api request handler.
  * @param {{ upstream: ReturnType<typeof import('./net.mjs').createUpstream>, allowedHosts: Set<string>, now?: () => number,
  *   vision?: ReturnType<typeof import('./claude-vision.mjs').createClaudeVision> | ReturnType<typeof import('./local-vision.mjs').createLocalVision> | null }} deps
  *   allowedHosts: lowercase Host header values this server answers to (filled once the port is known);
- *   vision: photo identification by Claude or the local model (its `engine` says which), or null to use Bing visual search
+ *   vision: photo identification by Claude or the local model (its `engine` says which), or null to use Bing visual search;
+ *   outfits: Rotation AI's outfit generator (backend/claude-outfits.mjs), or null when there is no Claude key
  * @returns {(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, pathname: string) => Promise<void>}
  */
-export function createApiHandler({ upstream, allowedHosts, publicOrigins = new Set(), now = Date.now, vision = null }) {
+export function createApiHandler({ upstream, allowedHosts, publicOrigins = new Set(), now = Date.now, vision = null, outfits = null }) {
   const bing = createBing({ upstream, now });
-  const status = liveStatus({ photo: vision ? (vision.engine ?? 'claude') : 'bing' });
+  const status = liveStatus({ photo: vision ? (vision.engine ?? 'claude') : 'bing', outfits: outfits ? (outfits.engine ?? 'claude') : null });
   const photoCache = createCache({ ttlMs: 15 * 60 * 1000, maxEntries: 200, now });
   // The engine's name for a photo, kept apart from the listings so a retry after Bing failed
   // doesn't ask it again (Claude bills each photo; a local model takes seconds).
@@ -316,6 +344,8 @@ export function createApiHandler({ upstream, allowedHosts, publicOrigins = new S
     '/api/lookup': { body: 'json', run: (args) => lookupProduct(upstream, args.url, { now }) },
     '/api/search': { body: 'json', run: (args) => searchStores(bing, args.query, { now }) },
     '/api/image': { body: 'json', run: (args) => downloadImage(upstream, args.url) },
+    // Rotation AI's outfit generator: only with a Claude key (status says engines.outfits).
+    ...(outfits ? { '/api/outfits': { body: 'json', run: (args) => suggestOutfits(outfits, args) } } : {}),
     // X-Rotation-Photo-Mode: exact asks for the reverse image search's own matches only (Lite).
     '/api/lens': { body: 'photo', run: (bytes, mime, req) => photoSearch(bytes, mime, { exact: req.headers['x-rotation-photo-mode'] === 'exact' }) },
     // Bing visual search has no separate naming step.

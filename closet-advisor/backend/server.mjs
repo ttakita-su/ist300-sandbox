@@ -22,6 +22,7 @@ import { createCombinedVision } from './combined-vision.mjs';
 import { createLocalVision, localVisionConfigFrom } from './local-vision.mjs';
 import { createUpstream } from './net.mjs';
 import { createApiHandler } from './routes.mjs';
+import { OUTFITS_PER_HOUR, createClaudeOutfits, outfitsConfigFrom } from './claude-outfits.mjs';
 
 /** The port npm start uses when none is given. */
 export const DEFAULT_PORT = 8130;
@@ -141,17 +142,27 @@ export function photoVisionFrom(env) {
 }
 
 /**
+ * Rotation AI's outfit generator: Claude (Haiku 5.5 unless ANTHROPIC_OUTFIT_MODEL says otherwise)
+ * when ANTHROPIC_API_KEY is set, else null.
+ * @param {Record<string, string|undefined>} env process.env, or a test's own object
+ */
+export function outfitGeneratorFrom(env) {
+  const config = outfitsConfigFrom(env);
+  return config ? createClaudeOutfits(config) : null;
+}
+
+/**
  * Starts the app server.
  * @param {{ port?: number, host?: string, upstream?: ReturnType<typeof createUpstream>, portFallbacks?: number,
- *   vision?: ReturnType<typeof photoVisionFrom> }} [options]
+ *   vision?: ReturnType<typeof photoVisionFrom>, outfits?: ReturnType<typeof outfitGeneratorFrom> }} [options]
  *   upstream: the guarded upstream (tests and e2e pass tests/fixtures/web/upstream.mjs fixtureUpstream());
  *   portFallbacks: when `port` is busy, how many of the next ports to try in order (0: fail with
  *   EADDRINUSE at once); vision: photo identification by Claude or the local model (null or left
- *   out: Bing visual search)
+ *   out: Bing visual search); outfits: Rotation AI's outfit generator (null or left out: none)
  * @returns {Promise<{ server: http.Server, port: number, requestedPort: number, url: string, close: () => Promise<void> }>}
  *   port is the bound port; requestedPort the one asked for
  */
-export async function startAppServer({ port = DEFAULT_PORT, host = '127.0.0.1', upstream, portFallbacks = 0, vision = null, publicUrl = null } = {}) {
+export async function startAppServer({ port = DEFAULT_PORT, host = '127.0.0.1', upstream, portFallbacks = 0, vision = null, outfits = null, publicUrl = null } = {}) {
   const rootReal = await realpath(ROOT);
   const allowedHosts = new Set();
   const publicOrigins = new Set();
@@ -160,7 +171,7 @@ export async function startAppServer({ port = DEFAULT_PORT, host = '127.0.0.1', 
     allowedHosts.add(shared.host);
     publicOrigins.add(shared.origin);
   }
-  const handleApi = createApiHandler({ upstream: upstream ?? createUpstream(), allowedHosts, publicOrigins, vision });
+  const handleApi = createApiHandler({ upstream: upstream ?? createUpstream(), allowedHosts, publicOrigins, vision, outfits });
 
   async function serveStatic(req, res, pathname) {
     const file = staticFile(pathname);
@@ -253,6 +264,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error(`closet-advisor/.env couldn't be read, so it was skipped: ${error?.message ?? error}`);
   }
   const vision = photoVisionFrom(process.env);
+  const outfits = outfitGeneratorFrom(process.env);
   const { values } = parseArgs({ options: { port: { type: 'string' }, host: { type: 'string' } }, strict: false });
   const given = values.port ?? (process.env.PORT || undefined);
   const port = given === undefined ? DEFAULT_PORT : Number(given);
@@ -260,7 +272,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   // Only the default port falls back to the next free one; a port that was asked for is kept.
   const portFallbacks = given === undefined ? PORT_FALLBACKS : 0;
   const publicUrl = process.env.ROTATION_PUBLIC_URL || null;
-  startAppServer({ port, host, portFallbacks, vision, publicUrl })
+  startAppServer({ port, host, portFallbacks, vision, outfits, publicUrl })
     .then(({ url, port: bound }) => {
       if (bound !== port) {
         console.log(`Port ${port} is in use, so Rotation is using port ${bound} instead.`);
@@ -274,6 +286,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         console.log(`Also answering at ${shared.url} (ROTATION_PUBLIC_URL), so anyone with that address can use it: Rotation Lite is at ${shared.url}lite/`);
       }
       console.log('Live web lookups are on: product links and Bing search are fetched from this computer.');
+      if (outfits) {
+        console.log(`Rotation AI outfits are on: when someone presses its button, the names, kinds and colors of their clothes (never photos) go to Claude (${outfits.model}), up to ${OUTFITS_PER_HOUR} times an hour.`);
+      }
       const onNetwork = Boolean(shared) || !['127.0.0.1', 'localhost', '::1'].includes(host);
       if (vision?.engine === 'google-claude') {
         console.log(`Photo search is on: when someone presses its search button, Google Cloud Vision does a reverse image search and Claude (${vision.model.split(' + ')[1]}) names the item, then Bing Shopping is searched for that name.`);

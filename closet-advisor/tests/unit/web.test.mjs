@@ -345,7 +345,7 @@ test('the browser provider posts same-origin JSON with X-Rotation and never thro
   };
   try {
     const { webProvider } = await import('../../js/server/providers/web.browser.js?case=live');
-    assert.deepEqual(await webProvider.status(), { live: true, reason: null, photoEngine: 'bing' }, 'a status without engines means Bing photo search');
+    assert.deepEqual(await webProvider.status(), { live: true, reason: null, photoEngine: 'bing', outfitEngine: null }, 'a status without engines means Bing photo search and no outfit generator');
 
     next = () => Response.json({ status: 'found', page: { name: 'AF1' } });
     const found = await webProvider.lookup({ url: PAGE.url });
@@ -407,7 +407,7 @@ test('the browser provider reads a local photo engine from status.json and names
   };
   try {
     const { webProvider } = await import('../../js/server/providers/web.browser.js?case=local-engine');
-    assert.deepEqual(await webProvider.status(), { live: true, reason: null, photoEngine: 'local' });
+    assert.deepEqual(await webProvider.status(), { live: true, reason: null, photoEngine: 'local', outfitEngine: null });
     const answered = await webProvider.searchImage({ blob: fakeJpeg() });
     assert.equal(answered.status, 'no_match');
     assert.equal(posts.length, 1);

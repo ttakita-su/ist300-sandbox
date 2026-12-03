@@ -74,6 +74,12 @@ you need to track the clothes you own:
     with a link back to the store page.
 - **Outfits:** name an outfit and tap two to twelve items. Deleting an item takes it out of its
   outfits.
+- **Rotation AI outfits:** with the server running and `ANTHROPIC_API_KEY` set, the Outfits tab
+  has **Make outfits for me**: Claude Haiku 5.5 (`ANTHROPIC_OUTFIT_MODEL` to change it) puts
+  outfits together from your closet, matching items by kind and color, with a name and a reason
+  for each; **Save outfit** keeps one. Only each item's name, kind and color are sent, never
+  photos, and only when you press the button (`backend/claude-outfits.mjs`, `POST /api/outfits`,
+  at most 60 requests an hour). Every suggested item is checked against your closet.
 - **An example to start with:** the first time a browser opens an empty closet, it gets a
   labeled **Demo fit**: a Supreme Box Logo hoodie, Levi's 501 jeans and Air Jordan 1 "UNC"s
   (`lite/js/demo.js`, pictures in `lite/demo/`). **Remove the examples** on the closet deletes

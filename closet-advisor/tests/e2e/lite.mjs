@@ -50,7 +50,17 @@ const fakeGoogle = {
     ],
   }),
 };
-const exactApp = await startAppServer({ port: 0, upstream: exactUpstream, vision: fakeGoogle });
+// Its outfit generator is fake too: it matches the example outfit's hoodie, jeans and Jordans.
+const fakeOutfits = {
+  engine: 'claude',
+  model: 'fake',
+  suggest: async (items) => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const ids = items.map((i) => i.id);
+    return { ok: true, outfits: [{ name: 'Blue and black', itemIds: ids.slice(0, 3), why: 'Black and denim let the light blue Jordans stand out.' }] };
+  },
+};
+const exactApp = await startAppServer({ port: 0, upstream: exactUpstream, vision: fakeGoogle, outfits: fakeOutfits });
 const plain = await startServer(0);
 const browser = await chromium.launch();
 const problems = [];
@@ -108,7 +118,13 @@ async function until(page, check, timeoutMs = 20000) {
 
 const heading = (page) => page.locator('main h1').first().innerText();
 const tiles = (page) => page.locator('main .tile-grid .tile:visible');
-const noSideScroll = async (page, where) => assert.equal(await hasHorizontalScroll(page), false, `no horizontal scroll at 360 px: ${where}`);
+// A phone context zooms out to fit wide content, which makes innerWidth grow with the page, so the
+// page's width is compared with the phone's own width as well.
+const noSideScroll = async (page, where) => {
+  assert.equal(await hasHorizontalScroll(page), false, `no horizontal scroll at 360 px: ${where}`);
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(wide <= PHONE.width + 1, `the page fits the 360 px phone: ${where} (it is ${wide} px wide)`);
+};
 const shot = async (page, name) => shotDir && page.screenshot({ path: `${shotDir}/lite-${name}.png`, fullPage: true });
 
 /** Waits until every <img> in main has loaded and has pixels. */
@@ -357,6 +373,25 @@ try {
   assert.equal(await lens.locator('.tile .media.is-photo').count(), 0, "the store's picture was kept, not the photo");
   assert.equal(exactUpstream.requests.filter((r) => r.url === FIXTURE.productImageUrl).length, 1, 'the picture was downloaded once');
   await exactContext.close();
+
+  // Rotation AI outfits: the panel on Outfits says what is sent, makes an outfit from the closet,
+  // and Save outfit adds it to the list.
+  const { context: ideasContext, page: ideas } = await openLite(exactApp.url, '/closet', { example: true });
+  await ideas.locator('.tile', { hasText: 'Supreme Box Logo hoodie' }).waitFor();
+  await go(ideas, '/outfits');
+  await ideas.locator('[data-ideas-go]').waitFor();
+  assert.match(await ideas.locator('#ideas-sends').innerText(), /never your photos/);
+  await ideas.click('[data-ideas-go]');
+  await ideas.locator('.lite-idea', { hasText: 'Blue and black' }).waitFor({ timeout: 15000 });
+  assert.match(await ideas.locator('.lite-idea').innerText(), /light blue Jordans/);
+  assert.equal(await ideas.locator('.lite-idea .lite-outfit-strip .media').count(), 3, 'the idea shows its items');
+  await noSideScroll(ideas, 'outfit ideas');
+  await shot(ideas, 'ai-outfits');
+  await ideas.click('[data-save-idea="0"]');
+  await ideas.locator('.lite-outfit', { hasText: 'Blue and black' }).waitFor();
+  assert.equal(await ideas.locator('.lite-outfits:not(.lite-idea-list) > li').count(), 2, 'saved next to the Demo fit');
+  await ideas.locator('.lite-idea a', { hasText: 'Saved' }).waitFor();
+  await ideasContext.close();
 
   // Without the local server: search online says how to start it; photos still work.
   const { context: offline, page: still } = await openLite(plain.url, '/add/search');

@@ -45,7 +45,9 @@ async function readStatus() {
     // Who looks at a photo: Google reverse image search or Claude when the server has a key, a
     // model in Ollama on the server's computer when it has one set up, else Bing visual search.
     const photoEngine = ['google-claude', 'google', 'claude', 'local'].includes(body?.engines?.photo) ? body.engines.photo : 'bing';
-    return body?.live === true ? { live: true, reason: null, photoEngine } : { live: false, reason: NOT_CONNECTED };
+    // Rotation AI's outfit generator, when the server has a Claude key.
+    const outfitEngine = body?.engines?.outfits === 'claude' ? 'claude' : null;
+    return body?.live === true ? { live: true, reason: null, photoEngine, outfitEngine } : { live: false, reason: NOT_CONNECTED };
   } catch {
     return { live: false, reason: NOT_CONNECTED };
   }
@@ -125,7 +127,7 @@ async function jpegFor(blob, crop, rotate) {
 export const webProvider = {
   name: 'web',
 
-  /** Reads ./api/status.json once per page load. @returns {Promise<{ live: boolean, reason: string|null, photoEngine?: 'google'|'claude'|'local'|'bing' }>} */
+  /** Reads ./api/status.json once per page load. @returns {Promise<{ live: boolean, reason: string|null, photoEngine?: 'google'|'claude'|'local'|'bing', outfitEngine?: 'claude'|null }>} */
   status() {
     statusOnce ??= readStatus();
     return statusOnce;
@@ -138,6 +140,16 @@ export const webProvider = {
   async lookup({ url } = {}) {
     const sent = await send('lookup', JSON.stringify({ url }), { type: 'application/json', timeoutMs: TIMEOUT_MS.lookup });
     return answer(sent, ['found', 'not_product', 'blocked', 'invalid_url', 'unavailable']);
+  },
+
+  /**
+   * Rotation AI's outfits from the person's own items: only each item's id, name, kind and color
+   * are sent, never a photo. @param {{ items: Array<{ id: string, name: string, kind: string, color: string|null }>, count?: number }} args
+   * @returns {Promise<{ status: 'ok'|'no_match'|'invalid'|'unavailable'|'not_connected', reason, outfits?: Array<{ name: string, itemIds: string[], why: string }> }>}
+   */
+  async suggestOutfits({ items, count = 3 } = {}) {
+    const sent = await send('outfits', JSON.stringify({ items, count }), { type: 'application/json', timeoutMs: TIMEOUT_MS.search });
+    return answer(sent, ['ok', 'no_match', 'invalid', 'unavailable']);
   },
 
   /**

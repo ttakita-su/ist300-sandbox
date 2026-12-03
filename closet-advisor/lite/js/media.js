@@ -19,7 +19,7 @@ if (pointed) webBrowser.setApiRoot(new URL('../../', import.meta.url));
 const notConnected = async () => ({ status: 'not_connected', reason: null });
 export const web = pointed
   ? webBrowser.webProvider
-  : { status: async () => ({ live: false, reason: null }), lookup: notConnected, search: notConnected, searchImage: notConnected, fetchImage: notConnected };
+  : { status: async () => ({ live: false, reason: null }), lookup: notConnected, search: notConnected, searchImage: notConnected, fetchImage: notConnected, suggestOutfits: notConnected };
 export { draftFromWeb };
 
 const KEEP_EDGE = 1600;

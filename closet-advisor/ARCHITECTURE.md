@@ -342,6 +342,17 @@ catalog, recommendations, wishlist or offers.
   page lives one folder down; store pictures are downloaded through `/api/image`, checked with
   `validateStoreImageBlob` and re-encoded. Result-list thumbnails are hot-linked with
   `referrerpolicy="no-referrer"`, as in the full app.
+- **Rotation AI outfits:** `backend/claude-outfits.mjs` (`createClaudeOutfits`, model
+  `claude-haiku-5-5` or `ANTHROPIC_OUTFIT_MODEL`, built by `outfitGeneratorFrom` in
+  `server.mjs` when `ANTHROPIC_API_KEY` is set) answers `POST /api/outfits` with
+  `{ items: [{ id, name, kind, color }], count }` -> `{ status, outfits: [{ name, itemIds, why }] }`.
+  Structured output (`OUTFITS_SCHEMA`, effort low, no server-side fallback: Haiku has none);
+  `checkOutfitItems` validates what is sent (2-200 items) and `outfitsFrom` keeps only outfits of
+  2-6 sent ids with no two of one kind (accessories aside) and no repeats. 60 requests per rolling
+  hour. `status.json` reports `engines.outfits` (`'claude'` or `null`); `webProvider.status()`
+  returns it as `outfitEngine` and `webProvider.suggestOutfits()` posts. Lite's Outfits tab
+  (`wireIdeas` in `lite/js/screens/outfits.js`) shows the panel only then, keeps the latest ideas
+  while the app is open, and saves one with `saveOutfit` after `checkOutfit`.
 - **Rotation AI (exact mode):** with a `google` or `google-claude` engine, Lite calls
   `webProvider.searchImage({ exact: true })`, which sends `X-Rotation-Photo-Mode: exact` to
   `/api/lens`. `searchPhotoByName` (`backend/routes.mjs`) then answers with Google web

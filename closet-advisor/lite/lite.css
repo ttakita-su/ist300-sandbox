@@ -150,7 +150,8 @@
 .lite-empty { padding-block: var(--s8); }
 
 /* ---------- Outfits ---------- */
-.lite-outfits { display: grid; gap: var(--s3); list-style: none; }
+/* minmax(0, 1fr): a long one-line item list is cut with an ellipsis instead of widening the page. */
+.lite-outfits { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); list-style: none; }
 .lite-outfit {
   display: flex;
   align-items: center;
@@ -317,3 +318,19 @@
 .lite-check { display: flex; align-items: center; gap: var(--s2); min-height: 44px; cursor: pointer; font-size: var(--text-sm); }
 .lite-check input { flex: 0 0 auto; width: 20px; height: 20px; accent-color: var(--ink); }
 .lite-check[hidden] { display: none; }
+
+/* ---------- Rotation AI outfits (Outfits tab) ---------- */
+.lite-ideas { margin-bottom: var(--s5); }
+.lite-idea-list { margin-top: var(--s2); }
+.lite-idea-list:focus { outline: none; }
+.lite-idea {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s3) var(--s4);
+  align-items: center;
+  padding: var(--s3);
+  border-radius: var(--r-tile);
+  background: var(--sunken);
+}
+.lite-idea .lite-outfit-text .muted { white-space: normal; }
+.lite-idea > .btn { grid-column: 1 / -1; justify-self: start; }

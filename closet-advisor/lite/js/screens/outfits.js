@@ -4,9 +4,99 @@ import { icon } from '../../../js/lib/icons.js';
 import { confirmDialog, toast, toastError, withBusy } from '../../../js/lib/ui.js';
 import { LIMITS, checkOutfit } from '../model.js';
 import { deleteOutfit, getOutfit, listItems, listOutfits, saveOutfit } from '../store.js';
+import { web } from '../media.js';
 import { clearErrors, itemLine, itemTile, picture, showErrors } from '../views.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// Rotation AI's latest outfit ideas, kept while the app is open so saving one (which redraws the
+// list) doesn't lose the others. Each is { name, itemIds, why, savedId: string|null }.
+let ideas = [];
+
+/** The Rotation AI panel: the button, then the ideas, each with Save outfit. */
+function ideasPanel(byId, { busy = false, failure = null } = {}) {
+  const shown = ideas.map((idea) => ({ ...idea, parts: idea.itemIds.map((id) => byId.get(id)).filter(Boolean) })).filter((idea) => idea.parts.length >= LIMITS.outfitMin);
+  return html`<section class="panel lite-ai lite-ideas stack stack-sm" aria-labelledby="ideas-heading">
+    <h2 id="ideas-heading">${icon('sparkle')}Rotation AI outfits</h2>
+    <p>Rotation AI puts outfits together from your closet, matching your clothes by kind and color.</p>
+    <p class="small muted" id="ideas-sends">Sends the names, kinds and colors of your clothes (never your photos) to Anthropic's Claude. Rotation doesn't keep a copy.</p>
+    <button type="button" class="btn btn-primary btn-block" data-ideas-go aria-describedby="ideas-sends" ${busy ? raw('disabled aria-busy="true"') : ''}>
+      ${icon('sparkle')}${busy ? 'Putting outfits together…' : shown.length ? 'Make different outfits' : 'Make outfits for me'}
+    </button>
+    <p class="visually-hidden" role="status" data-ideas-status></p>
+    ${failure ? html`<div class="notice notice-warn" role="alert">${icon('warning')}<div class="stack stack-xs"><strong>No outfits this time</strong><span>${failure}</span></div></div>` : ''}
+    ${shown.length
+      ? html`<ul class="lite-outfits lite-idea-list">${shown.map(
+          (idea, i) => html`<li class="lite-idea">
+            <span class="lite-outfit-strip" aria-hidden="true">${idea.parts.slice(0, 4).map((item) => picture(item, { alt: '' }))}</span>
+            <span class="lite-outfit-text">
+              <strong>${idea.name}</strong>
+              <span class="small">${idea.why}</span>
+              <span class="small muted">${idea.parts.map((p) => p.name).join(', ')}</span>
+            </span>
+            ${idea.savedId
+              ? html`<a class="btn btn-ghost" href="#/outfit/${encodeURIComponent(idea.savedId)}">${icon('check')}Saved</a>`
+              : html`<button type="button" class="btn btn-secondary" data-save-idea="${i}">${icon('plus')}Save outfit</button>`}
+          </li>`,
+        )}</ul>`
+      : ''}
+  </section>`;
+}
+
+/** Shows the Rotation AI panel in `box` when the server has the outfit generator. */
+async function wireIdeas(ctx, box, items) {
+  if (!box || items.length < LIMITS.outfitMin || typeof web.suggestOutfits !== 'function') return;
+  const { live, outfitEngine } = await web.status();
+  if (!ctx.live() || !live || !outfitEngine) return;
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const draw = (state) => {
+    paint(box, ideasPanel(byId, state));
+    box.querySelector('[data-ideas-go]').addEventListener('click', () => go(), { signal: ctx.signal });
+    for (const button of box.querySelectorAll('[data-save-idea]')) {
+      button.addEventListener('click', () => withBusy(button, () => save(Number(button.dataset.saveIdea))), { signal: ctx.signal });
+    }
+  };
+  const say = (text) => {
+    const el = box.querySelector('[data-ideas-status]');
+    if (el) el.textContent = text;
+  };
+  const go = async () => {
+    draw({ busy: true });
+    say('Putting outfits together…');
+    const res = await web.suggestOutfits({ items: items.map(({ id, name, kind, color }) => ({ id, name, kind, color })), count: 3 });
+    if (!ctx.live()) return;
+    if (res.status !== 'ok') {
+      draw({ failure: res.reason || 'Try again in a moment.' });
+      say(`No outfits this time. ${res.reason ?? ''}`);
+      return;
+    }
+    ideas = res.outfits.map((o) => ({ ...o, savedId: null }));
+    draw({});
+    say(`Rotation AI made ${plural(ideas.length, 'outfit')}.`);
+    box.querySelector('.lite-idea-list')?.setAttribute('tabindex', '-1');
+    box.querySelector('.lite-idea-list')?.focus({ preventScroll: false });
+  };
+  const save = async (index) => {
+    const idea = ideas.filter((o) => o.itemIds.filter((id) => byId.has(id)).length >= LIMITS.outfitMin)[index];
+    if (!idea) return;
+    const checked = checkOutfit({ name: idea.name, itemIds: idea.itemIds }, new Set(byId.keys()));
+    if (!checked.ok) {
+      toast(checked.errors.items ?? checked.errors.name ?? "This outfit can't be saved.");
+      return;
+    }
+    let saved;
+    try {
+      saved = await saveOutfit(checked.value);
+    } catch (error) {
+      toastError(error, "Your browser couldn't save the outfit. Try again.");
+      return;
+    }
+    idea.savedId = saved.id;
+    toast(`Saved ${saved.name}.`);
+    if (ctx.live()) await renderList(ctx);
+  };
+  draw({});
+}
 
 /** The outfits list. */
 export async function renderList(ctx) {
@@ -28,8 +118,10 @@ export async function renderList(ctx) {
                 <div class="button-row"><a class="btn btn-primary" href="#/outfits/new">${icon('plus')}New outfit</a></div>`
             : html`<p>An outfit needs at least two items. ${items.length ? 'Add one more item to your closet first.' : 'Add some clothes to your closet first.'}</p>
                 <div class="button-row"><a class="btn btn-primary" href="#/add">${icon('plus')}Add clothes</a></div>`}
-        </section>`,
+        </section>
+        <div data-ideas></div>`,
     );
+    await wireIdeas(ctx, ctx.main.querySelector('[data-ideas]'), items);
     return;
   }
 
@@ -39,6 +131,7 @@ export async function renderList(ctx) {
         <div><h1>Outfits</h1><p class="lede">${plural(outfits.length, 'outfit')}</p></div>
         ${canMake ? html`<a class="btn btn-primary" href="#/outfits/new">${icon('plus')}New outfit</a>` : ''}
       </header>
+      <div data-ideas></div>
       <ul class="lite-outfits">
         ${outfits.map((outfit) => {
           const parts = outfit.itemIds.map((id) => byId.get(id)).filter(Boolean);
@@ -57,6 +150,7 @@ export async function renderList(ctx) {
         })}
       </ul>`,
   );
+  await wireIdeas(ctx, ctx.main.querySelector('[data-ideas]'), items);
 }
 
 /** One outfit: its items, Edit and Delete. */
