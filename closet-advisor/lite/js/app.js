@@ -133,7 +133,12 @@ document.querySelector('.skip-link')?.addEventListener('click', (event) => {
 });
 
 window.addEventListener('hashchange', route);
-// A first visit to an empty closet starts with the example outfit; nothing here may stop the app.
+route();
+// A first visit to an empty closet gets the example outfit in the background, so a slow picture
+// never holds up the first screen. Once it lands, only the closet and outfits lists are redrawn:
+// any other screen may hold something the person has started.
 addExampleOnce()
-  .catch((error) => console.warn('Example outfit:', error))
-  .finally(route);
+  .then((added) => {
+    if (added && /^#?\/?(closet|outfits)?$/.test(location.hash)) route();
+  })
+  .catch((error) => console.warn('Example outfit:', error));

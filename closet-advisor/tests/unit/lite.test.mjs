@@ -159,3 +159,45 @@ test('the example outfit: valid items and outfit, pictures on disk and served, c
   assert.equal(isExample({ addedBy: 'example' }), true);
   assert.equal(isExample({ addedBy: 'photo' }), false);
 });
+
+// In Node there's no IndexedDB, so lite/js/store.js keeps everything in memory: the example's
+// storage rules can be checked here.
+test('Remove the examples keeps an outfit the person made their own, and deletes the untouched Demo fit', async () => {
+  const store = await import('../../lite/js/store.js');
+  const { EXAMPLE, removeExampleOutfit } = await import('../../lite/js/demo.js');
+  const example = { outfit: EXAMPLE.outfit, items: EXAMPLE.items.map(({ picture: _p, ...item }) => ({ ...item, photo: null })) };
+
+  await store.clearAll();
+  await store.addExample(example);
+  assert.equal((await store.listItems()).length, 3);
+  assert.equal(await removeExampleOutfit(), 3);
+  assert.deepEqual(await store.listItems(), []);
+  assert.deepEqual(await store.listOutfits(), [], 'the untouched Demo fit is deleted');
+
+  await store.addExample(example);
+  const mine = await store.addItem({ name: 'Grey hoodie', kind: 'tops', color: 'grey', photo: null, photoFrom: null, addedBy: 'photo' });
+  const jeans = await store.addItem({ name: 'Black jeans', kind: 'bottoms', color: 'black', photo: null, photoFrom: null, addedBy: 'photo' });
+  // The person edits the Demo fit: renames it and swaps in their own items, keeping the sneakers.
+  await store.saveOutfit({ id: 'fit_example', name: 'Friday fit', itemIds: [mine.id, jeans.id, 'itm_example_shoes'] });
+  await removeExampleOutfit();
+  const outfits = await store.listOutfits();
+  assert.deepEqual(outfits.map((o) => [o.name, o.itemIds]), [['Friday fit', [mine.id, jeans.id]]], 'their outfit stays, without the example item');
+  assert.deepEqual((await store.listItems()).map((i) => i.name).sort(), ['Black jeans', 'Grey hoodie']);
+  await store.clearAll();
+});
+
+test('addExampleOnce adds nothing when a picture cannot be downloaded, so a later visit can try again', async () => {
+  const store = await import('../../lite/js/store.js');
+  const { addExampleOnce } = await import('../../lite/js/demo.js');
+  await store.clearAll();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new TypeError('offline');
+  };
+  try {
+    assert.equal(await addExampleOnce(), false);
+    assert.deepEqual(await store.listItems(), [], 'no example items without their pictures');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

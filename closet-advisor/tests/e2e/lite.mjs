@@ -325,7 +325,7 @@ try {
   assert.equal(await tiles(first).count(), 3, 'three example items');
   await picturesLoaded(first);
   assert.equal(await first.locator('main .tile img').count(), 3, 'each example item has its picture');
-  await first.locator('.lite-example-note', { hasText: 'The Demo fit is an example' }).waitFor();
+  await first.locator('.lite-example-note', { hasText: '3 example items' }).waitFor();
   await noSideScroll(first, 'closet with the example');
   await shot(first, 'example-closet');
   await go(first, '/outfits');
@@ -353,6 +353,21 @@ try {
   await go(first, '/closet');
   await first.locator('main h2', { hasText: 'Your closet is empty' }).waitFor();
   await fresh.close();
+
+  // Slow pictures never hold up the first screen: the closet draws at once, the example lands later.
+  const slow = await browser.newContext({ viewport: PHONE, isMobile: true, hasTouch: true });
+  await slow.route(/\/lite\/demo\//, async (r) => {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await r.continue();
+  });
+  const late = await slow.newPage();
+  await late.goto(`${plain.url}lite/#/closet`);
+  await late.waitForSelector('html[data-ready="true"]', { timeout: 2000 });
+  assert.equal(await heading(late), 'My closet', 'the closet is drawn before the pictures arrive');
+  await late.locator('main h2', { hasText: 'Your closet is empty' }).waitFor({ timeout: 1000 });
+  await late.locator('.tile', { hasText: 'Supreme Box Logo hoodie' }).waitFor({ timeout: 15000 });
+  assert.equal(await tiles(late).count(), 3, 'then the example appears without a reload');
+  await slow.close();
 
   // A closet that already has items never gets the example.
   const { context: owned, page: mine } = await openLite(plain.url, '/closet', { example: false });

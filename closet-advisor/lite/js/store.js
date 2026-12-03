@@ -236,22 +236,27 @@ export async function addExample({ items, outfit }) {
 }
 
 /**
- * Deletes the example items, takes them out of every outfit, and deletes the example outfit.
+ * Deletes the example items and takes them out of every outfit. The example outfit is deleted too,
+ * unless the person has made it their own by adding items of theirs: then it keeps those items,
+ * like any other outfit.
  * @param {string} exampleOutfitId
  * @returns {Promise<number>} items deleted
  */
 export async function removeExamples(exampleOutfitId) {
   const [items, outfits] = await Promise.all([all('items'), all('outfits')]);
   const ids = items.filter((i) => i.addedBy === 'example').map((i) => i.id);
+  const exampleIds = new Set(ids);
   const stamp = now();
-  let kept = outfits.filter((o) => o.id !== exampleOutfitId);
+  const exampleFit = outfits.find((o) => o.id === exampleOutfitId);
+  const fitIsExample = Boolean(exampleFit) && exampleFit.itemIds.every((id) => exampleIds.has(id));
+  let kept = fitIsExample ? outfits.filter((o) => o.id !== exampleOutfitId) : outfits;
   for (const id of ids) {
     const { changed } = withoutItem(kept, id, stamp);
     const byId = new Map(changed.map((o) => [o.id, o]));
     kept = kept.map((o) => byId.get(o.id) ?? o);
   }
   const changedOutfits = kept.filter((o) => !outfits.includes(o));
-  const delOutfits = outfits.some((o) => o.id === exampleOutfitId) ? [exampleOutfitId] : [];
+  const delOutfits = fitIsExample ? [exampleOutfitId] : [];
   await write({ items: { del: ids }, outfits: { put: changedOutfits, del: delOutfits } });
   return ids.length;
 }

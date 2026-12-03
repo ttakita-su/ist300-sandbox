@@ -75,9 +75,12 @@ function setFlag() {
   }
 }
 
+const PICTURE_TIMEOUT_MS = 10000;
+
 async function picture(path) {
   try {
-    const response = await fetch(new URL(path, import.meta.url));
+    const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(PICTURE_TIMEOUT_MS) : undefined;
+    const response = await fetch(new URL(path, import.meta.url), { signal });
     return response.ok ? await response.blob() : null;
   } catch {
     return null;
@@ -85,7 +88,9 @@ async function picture(path) {
 }
 
 /**
- * Adds the example outfit the first time this browser opens an empty closet.
+ * Adds the example outfit the first time this browser opens an empty closet. When a picture can't
+ * be downloaded, nothing is added and the next visit tries again, so the example never lands
+ * without its pictures.
  * @returns {Promise<boolean>} whether it was added
  */
 export async function addExampleOnce() {
@@ -95,6 +100,12 @@ export async function addExampleOnce() {
     return false;
   }
   const photos = await Promise.all(EXAMPLE.items.map((item) => picture(item.picture)));
+  if (photos.some((photo) => !photo)) return false;
+  // The person may have saved something of their own while the pictures downloaded.
+  if (readFlag() || (await listItems()).length) {
+    setFlag();
+    return false;
+  }
   await addExample({
     outfit: EXAMPLE.outfit,
     items: EXAMPLE.items.map(({ picture: _path, ...item }, i) => ({ ...item, photo: photos[i] })),

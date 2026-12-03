@@ -53,8 +53,8 @@ export async function render(ctx) {
 
   const exampleNote = items.some(isExample)
     ? html`<div class="notice notice-info lite-example-note" role="note">${icon('info')}<div class="stack stack-xs">
-        <strong>The Demo fit is an example</strong>
-        <span>It shows what Rotation Lite does. Remove it whenever you like; it won't come back.</span>
+        <strong>${plural(items.filter(isExample).length, 'example item')} to show what Rotation Lite does</strong>
+        <span>Remove the examples whenever you like; they won't come back. Outfits of your own keep your own items.</span>
         <div><button type="button" class="btn btn-secondary" data-remove-examples>${icon('trash')}Remove the examples</button></div>
       </div></div>`
     : '';
@@ -112,7 +112,7 @@ export async function render(ctx) {
           toastError(error, "Your browser couldn't remove the examples. Try again.");
           return;
         }
-        toast('Removed the example items and the Demo fit.');
+        toast('Removed the examples.');
         if (!ctx.live()) return;
         await render(ctx);
         ctx.main.focus({ preventScroll: true });
