@@ -320,51 +320,20 @@
 .lite-check[hidden] { display: none; }
 
 /* ---------- Rotation AI outfits (Outfits tab) ---------- */
-/* Folded: one button. Open: a compact panel whose ideas sit in a row you swipe on phones. */
-.lite-ideas-bar { display: grid; gap: var(--s1); margin-bottom: var(--s4); }
-.lite-ideas-open {
-  min-height: 48px;
-  border: 0;
-  color: #ffffff;
-  background: linear-gradient(110deg, #1c2042 0%, #4c3bb8 55%, #b4410a 100%);
-}
-.lite-ideas-open .icon { color: #ffffff; }
-.lite-ideas { margin-bottom: var(--s4); padding: var(--s3) var(--s4) var(--s4); }
-.lite-ideas-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
-.lite-ideas-head h2 { margin: 0; }
-.lite-idea-list {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(200px, 78%);
-  gap: var(--s3);
-  margin: 0 calc(-1 * var(--s1));
-  padding: var(--s1) var(--s1) var(--s2);
-  list-style: none;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x mandatory;
-}
+.lite-ideas { margin-bottom: var(--s5); }
+.lite-idea-list { margin-top: var(--s2); }
 .lite-idea-list:focus { outline: none; }
-.lite-idea-list:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-@media (min-width: 760px) {
-  .lite-idea-list { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); grid-auto-columns: auto; overflow: visible; }
-}
 .lite-idea {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
-  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s3) var(--s4);
+  align-items: center;
   padding: var(--s3);
   border-radius: var(--r-tile);
   background: var(--sunken);
-  scroll-snap-align: start;
 }
-.lite-idea-strip { display: flex; gap: 4px; margin-bottom: var(--s1); }
-.lite-idea-strip .media { width: 52px; border-radius: 8px; }
-.lite-idea-strip .media-placeholder .icon { width: 20px; height: 20px; }
-.lite-idea-why { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.lite-idea-items { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lite-idea > .btn { margin-top: auto; align-self: stretch; }
+.lite-idea .lite-outfit-text .muted { white-space: normal; }
+.lite-idea > .btn { grid-column: 1 / -1; justify-self: start; }
 
 /* ---------- The Rotation Lite logo (lite/icons/logo.svg) ---------- */
 /* The brand shows from 900 px (css/base.css), already a flex row with a gap. */

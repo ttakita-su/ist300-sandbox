@@ -10,69 +10,47 @@ import { clearErrors, itemLine, itemTile, picture, showErrors } from '../views.j
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // Rotation AI's latest outfit ideas, kept while the app is open so saving one (which redraws the
-// list) or closing the panel doesn't lose them. Each is { name, itemIds, why, savedId: string|null }.
+// list) doesn't lose the others. Each is { name, itemIds, why, savedId: string|null }.
 let ideas = [];
-// Whether the panel is open. It starts folded into one button, so the outfits list stays on screen.
-let ideasOpen = false;
 
-const SENDS = 'Sends item names, kinds and colors (never photos) to Anthropic’s Claude.';
-
-/** The folded panel: one button and what it sends. */
-function ideasBar(count) {
-  return html`<div class="lite-ideas-bar">
-    <button type="button" class="btn btn-block lite-ideas-open" data-ideas-open aria-describedby="ideas-sends">
-      ${icon('sparkle')}${count ? `Show ${plural(count, 'outfit idea')}` : 'Make outfits with Rotation AI'}
-    </button>
-    <p class="small muted" id="ideas-sends">${SENDS}</p>
-  </div>`;
-}
-
-/** The open panel: a close button, the ideas in a row you swipe on phones, and Make different outfits. */
-function ideasPanel(shown, { busy = false, failure = null } = {}) {
+/** The Rotation AI panel: the button, then the ideas, each with Save outfit. */
+function ideasPanel(byId, { busy = false, failure = null } = {}) {
+  const shown = ideas.map((idea) => ({ ...idea, parts: idea.itemIds.map((id) => byId.get(id)).filter(Boolean) })).filter((idea) => idea.parts.length >= LIMITS.outfitMin);
   return html`<section class="panel lite-ai lite-ideas stack stack-sm" aria-labelledby="ideas-heading">
-    <div class="lite-ideas-head">
-      <h2 id="ideas-heading">${icon('sparkle')}Rotation AI outfits</h2>
-      <button type="button" class="icon-btn" data-ideas-close aria-label="Close Rotation AI outfits">${icon('x')}</button>
-    </div>
+    <h2 id="ideas-heading">${icon('sparkle')}Rotation AI outfits</h2>
+    <p>Rotation AI puts outfits together from your closet, matching your clothes by kind and color.</p>
+    <p class="small muted" id="ideas-sends">Sends the names, kinds and colors of your clothes (never your photos) to Anthropic's Claude. Rotation doesn't keep a copy.</p>
+    <button type="button" class="btn btn-primary btn-block" data-ideas-go aria-describedby="ideas-sends" ${busy ? raw('disabled aria-busy="true"') : ''}>
+      ${icon('sparkle')}${busy ? 'Putting outfits together…' : shown.length ? 'Make different outfits' : 'Make outfits for me'}
+    </button>
     <p class="visually-hidden" role="status" data-ideas-status></p>
-    ${busy ? html`<p class="small" aria-hidden="true">${icon('sparkle')} Putting outfits together from your closet…</p>` : ''}
     ${failure ? html`<div class="notice notice-warn" role="alert">${icon('warning')}<div class="stack stack-xs"><strong>No outfits this time</strong><span>${failure}</span></div></div>` : ''}
-    ${shown.length && !busy
-      ? html`<ul class="lite-idea-list" aria-label="Outfit ideas">${shown.map(
+    ${shown.length
+      ? html`<ul class="lite-outfits lite-idea-list">${shown.map(
           (idea, i) => html`<li class="lite-idea">
-            <span class="lite-idea-strip" aria-hidden="true">${idea.parts.slice(0, 4).map((item) => picture(item, { alt: '' }))}</span>
-            <strong>${idea.name}</strong>
-            <span class="small lite-idea-why">${idea.why}</span>
-            <span class="small muted lite-idea-items">${idea.parts.map((p) => p.name).join(', ')}</span>
+            <span class="lite-outfit-strip" aria-hidden="true">${idea.parts.slice(0, 4).map((item) => picture(item, { alt: '' }))}</span>
+            <span class="lite-outfit-text">
+              <strong>${idea.name}</strong>
+              <span class="small">${idea.why}</span>
+              <span class="small muted">${idea.parts.map((p) => p.name).join(', ')}</span>
+            </span>
             ${idea.savedId
               ? html`<a class="btn btn-ghost" href="#/outfit/${encodeURIComponent(idea.savedId)}">${icon('check')}Saved</a>`
               : html`<button type="button" class="btn btn-secondary" data-save-idea="${i}">${icon('plus')}Save outfit</button>`}
           </li>`,
         )}</ul>`
       : ''}
-    <button type="button" class="btn btn-ghost btn-block" data-ideas-go aria-describedby="ideas-sends-open" ${busy ? raw('disabled aria-busy="true"') : ''}>
-      ${icon('refresh')}${shown.length ? 'Make different outfits' : 'Try again'}
-    </button>
-    <p class="small muted" id="ideas-sends-open">${SENDS}</p>
   </section>`;
 }
 
-/** Shows Rotation AI outfits in `box` when the server has the outfit generator. */
+/** Shows the Rotation AI panel in `box` when the server has the outfit generator. */
 async function wireIdeas(ctx, box, items) {
   if (!box || items.length < LIMITS.outfitMin || typeof web.suggestOutfits !== 'function') return;
   const { live, outfitEngine } = await web.status();
   if (!ctx.live() || !live || !outfitEngine) return;
   const byId = new Map(items.map((i) => [i.id, i]));
-  // Ideas whose items are still in the closet.
-  const shown = () => ideas.map((idea) => ({ ...idea, parts: idea.itemIds.map((id) => byId.get(id)).filter(Boolean) })).filter((idea) => idea.parts.length >= LIMITS.outfitMin);
-  const draw = (state = {}) => {
-    if (!ideasOpen) {
-      paint(box, ideasBar(shown().length));
-      box.querySelector('[data-ideas-open]').addEventListener('click', open, { signal: ctx.signal });
-      return;
-    }
-    paint(box, ideasPanel(shown(), state));
-    box.querySelector('[data-ideas-close]').addEventListener('click', close, { signal: ctx.signal });
+  const draw = (state) => {
+    paint(box, ideasPanel(byId, state));
     box.querySelector('[data-ideas-go]').addEventListener('click', () => go(), { signal: ctx.signal });
     for (const button of box.querySelectorAll('[data-save-idea]')) {
       button.addEventListener('click', () => withBusy(button, () => save(Number(button.dataset.saveIdea))), { signal: ctx.signal });
@@ -82,38 +60,24 @@ async function wireIdeas(ctx, box, items) {
     const el = box.querySelector('[data-ideas-status]');
     if (el) el.textContent = text;
   };
-  const open = () => {
-    ideasOpen = true;
-    // The first time, opening is the request to make outfits; later it shows the last ideas.
-    if (!shown().length) return go();
-    draw();
-    box.querySelector('[data-ideas-close]').focus();
-  };
-  const close = () => {
-    ideasOpen = false;
-    draw();
-    box.querySelector('[data-ideas-open]').focus();
-  };
   const go = async () => {
     draw({ busy: true });
     say('Putting outfits together…');
-    box.querySelector('[data-ideas-close]').focus();
     const res = await web.suggestOutfits({ items: items.map(({ id, name, kind, color }) => ({ id, name, kind, color })), count: 3 });
-    if (!ctx.live() || !ideasOpen || !box.isConnected) return;
+    if (!ctx.live()) return;
     if (res.status !== 'ok') {
       draw({ failure: res.reason || 'Try again in a moment.' });
       say(`No outfits this time. ${res.reason ?? ''}`);
       return;
     }
     ideas = res.outfits.map((o) => ({ ...o, savedId: null }));
-    draw();
-    say(`Rotation AI made ${plural(shown().length, 'outfit')}. Swipe to see them all.`);
-    const list = box.querySelector('.lite-idea-list');
-    list?.setAttribute('tabindex', '-1');
-    list?.focus({ preventScroll: true });
+    draw({});
+    say(`Rotation AI made ${plural(ideas.length, 'outfit')}.`);
+    box.querySelector('.lite-idea-list')?.setAttribute('tabindex', '-1');
+    box.querySelector('.lite-idea-list')?.focus({ preventScroll: false });
   };
   const save = async (index) => {
-    const idea = ideas.find((o) => o.itemIds === shown()[index]?.itemIds);
+    const idea = ideas.filter((o) => o.itemIds.filter((id) => byId.has(id)).length >= LIMITS.outfitMin)[index];
     if (!idea) return;
     const checked = checkOutfit({ name: idea.name, itemIds: idea.itemIds }, new Set(byId.keys()));
     if (!checked.ok) {
@@ -131,7 +95,7 @@ async function wireIdeas(ctx, box, items) {
     toast(`Saved ${saved.name}.`);
     if (ctx.live()) await renderList(ctx);
   };
-  draw();
+  draw({});
 }
 
 /** The outfits list. */

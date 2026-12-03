@@ -374,30 +374,22 @@ try {
   assert.equal(exactUpstream.requests.filter((r) => r.url === FIXTURE.productImageUrl).length, 1, 'the picture was downloaded once');
   await exactContext.close();
 
-  // Rotation AI outfits: folded into one button that says what is sent; opening makes outfits from
-  // the closet; the panel closes back to the button and keeps the ideas; Save outfit adds one.
+  // Rotation AI outfits: the panel on Outfits says what is sent, makes an outfit from the closet,
+  // and Save outfit adds it to the list.
   const { context: ideasContext, page: ideas } = await openLite(exactApp.url, '/closet', { example: true });
   await ideas.locator('.tile', { hasText: 'Supreme Box Logo hoodie' }).waitFor();
   await go(ideas, '/outfits');
-  await ideas.locator('[data-ideas-open]').waitFor();
-  assert.match(await ideas.locator('#ideas-sends').innerText(), /never photos/);
-  assert.equal(await ideas.locator('.lite-ideas').count(), 0, 'folded at first, so the outfits stay on screen');
-  await ideas.click('[data-ideas-open]');
+  await ideas.locator('[data-ideas-go]').waitFor();
+  assert.match(await ideas.locator('#ideas-sends').innerText(), /never your photos/);
+  await ideas.click('[data-ideas-go]');
   await ideas.locator('.lite-idea', { hasText: 'Blue and black' }).waitFor({ timeout: 15000 });
   assert.match(await ideas.locator('.lite-idea').innerText(), /light blue Jordans/);
-  assert.equal(await ideas.locator('.lite-idea .lite-idea-strip .media').count(), 3, 'the idea shows its items');
+  assert.equal(await ideas.locator('.lite-idea .lite-outfit-strip .media').count(), 3, 'the idea shows its items');
   await noSideScroll(ideas, 'outfit ideas');
   await shot(ideas, 'ai-outfits');
-  // Close it: back to one button, which now offers the idea it kept.
-  await ideas.click('[data-ideas-close]');
-  await ideas.locator('[data-ideas-open]', { hasText: 'Show 1 outfit idea' }).waitFor();
-  assert.equal(await ideas.locator('.lite-ideas').count(), 0, 'closed');
-  assert.equal(await ideas.evaluate(() => document.activeElement?.hasAttribute('data-ideas-open')), true, 'focus returns to the button');
-  await ideas.click('[data-ideas-open]');
-  await ideas.locator('.lite-idea', { hasText: 'Blue and black' }).waitFor();
   await ideas.click('[data-save-idea="0"]');
   await ideas.locator('.lite-outfit', { hasText: 'Blue and black' }).waitFor();
-  assert.equal(await ideas.locator('.lite-outfits > li').count(), 2, 'saved next to the Demo fit');
+  assert.equal(await ideas.locator('.lite-outfits:not(.lite-idea-list) > li').count(), 2, 'saved next to the Demo fit');
   await ideas.locator('.lite-idea a', { hasText: 'Saved' }).waitFor();
   await ideasContext.close();
 
