@@ -36,7 +36,7 @@ const ROUTES = [
 
 render(
   tabbar,
-  html`<a class="tabbar-brand" href="#/closet">Rotation <span class="lite-badge">Lite</span></a>
+  html`<a class="tabbar-brand" href="#/closet"><img class="lite-logo" src="./icons/logo.svg" alt="" width="28" height="28">Rotation <span class="lite-badge">Lite</span></a>
     ${TABS.map(
       (t) => html`<a class="tab${t.add ? ' tab-add' : ''}" href="${t.href}" data-tab="${t.id}">
         ${icon(t.icon)}<span class="tab-text">${t.label}</span>

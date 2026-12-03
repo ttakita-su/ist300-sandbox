@@ -37,7 +37,7 @@ export async function render(ctx) {
       html`<header class="screen-head"><div><h1>My closet</h1></div></header>
         ${notSavedNote}
         <section class="state lite-empty">
-          <span class="state-icon">${icon('hanger')}</span>
+          <img class="lite-empty-logo" src="./icons/logo.svg" alt="" width="72" height="72">
           <h2>Your closet is empty</h2>
           <p>Add the clothes you own. Take a photo of something, or search for it online.</p>
           <div class="button-row">

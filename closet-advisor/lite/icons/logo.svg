@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Rotation Lite</title>
+  <rect width="512" height="512" rx="112" fill="#1c2042"/>
+  <path d="M399.8 281.4 A146 146 0 1 1 329.0 129.6" fill="none" stroke="#e8590c" stroke-width="30" stroke-linecap="round"/>
+  <path d="M366.8 151.4 L302.5 152.5 L335.6 95.1 Z" fill="#e8590c" stroke="#e8590c" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M256.0 213.5 L143.5 311.0 H368.5 Z" fill="none" stroke="#fff" stroke-width="27.5" stroke-linejoin="round" transform="translate(0 12)"/>
+  <path d="M256.0 213.5 V196.0 A32.5 32.5 0 1 0 223.5 163.5" fill="none" stroke="#fff" stroke-width="27.5" stroke-linecap="round" transform="translate(0 12)"/>
+</svg>

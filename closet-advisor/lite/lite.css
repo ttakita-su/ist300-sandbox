@@ -334,3 +334,33 @@
 }
 .lite-idea .lite-outfit-text .muted { white-space: normal; }
 .lite-idea > .btn { grid-column: 1 / -1; justify-self: start; }
+
+/* ---------- The Rotation Lite logo (lite/icons/logo.svg) ---------- */
+/* The brand shows from 900 px (css/base.css), already a flex row with a gap. */
+.lite-logo { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 8px; }
+.lite-empty-logo { width: 72px; height: 72px; border-radius: 18px; margin-inline: auto; }
+
+/* ---------- Rotation AI, up front on Add clothes and Take a photo ---------- */
+.lite-ai-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: var(--s2);
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(110deg, #1c2042 0%, #4c3bb8 55%, #b4410a 100%);
+  color: #ffffff;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  font-stretch: 100%;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+.lite-ai-badge[hidden] { display: none; }
+.lite-ai-badge .icon { width: 13px; height: 13px; }
+.lite-way.is-ai { border-color: #8b5cf6; box-shadow: 0 10px 30px -14px rgba(139, 92, 246, 0.6); }
+.lite-way.is-ai .lite-way-icon { background: linear-gradient(140deg, #1c2042 0%, #4c3bb8 60%, #b4410a 100%); }
+.lite-ai-promo { max-width: 28rem; margin: var(--s4) auto 0; }
+.lite-ai-promo h2 { font-size: var(--text-md); }
+.lite-ai-promo p { font-size: var(--text-sm); }
+.lite-ai-promo + .lite-capture { margin-top: var(--s4); }

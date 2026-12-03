@@ -79,9 +79,10 @@ export async function renderChoice(ctx) {
     html`<header class="screen-head"><div><h1>Add clothes</h1><p class="lede">Two ways to add something you own.</p></div></header>
       <ul class="lite-ways">
         <li>
-          <a class="lite-way" href="#/add/photo">
+          <a class="lite-way" href="#/add/photo" data-photo-way>
             <span class="lite-way-icon">${icon('camera')}</span>
-            <span class="lite-way-text"><strong>Take a photo</strong><span>Snap it, give it a name, done. Your photo stays in this browser unless you choose to search online with it.</span></span>
+            <span class="lite-way-text"><strong>Take a photo <span class="lite-ai-badge" data-ai-badge hidden>${icon('sparkle')}Rotation AI</span></strong>
+              <span data-photo-text>Snap it, give it a name, done. Your photo stays in this browser unless you choose to search online with it.</span></span>
             ${icon('chevron-right')}
           </a>
         </li>
@@ -95,8 +96,17 @@ export async function renderChoice(ctx) {
         </li>
       </ul>`,
   );
-  const { live } = await web.status();
-  if (!ctx.live() || live) return;
+  const { live, photoEngine } = await web.status();
+  if (!ctx.live()) return;
+  if (live && PHOTO_SENDS[photoEngine]) {
+    // Rotation AI is the headline way to add: say what it does, on the card itself.
+    ctx.main.querySelector('[data-photo-way]').classList.add('is-ai');
+    ctx.main.querySelector('[data-ai-badge]').hidden = false;
+    ctx.main.querySelector('[data-photo-text]').textContent = EXACT_ENGINES.has(photoEngine)
+      ? 'Snap it, and Rotation AI finds the exact item online and fills in the details. You check everything before it’s saved.'
+      : 'Snap it, and Rotation AI names it and fills in the details. You check everything before it’s saved.';
+  }
+  if (live) return;
   const note = ctx.main.querySelector('[data-search-note]');
   note.textContent = 'Not available on this site.';
   note.hidden = false;
@@ -118,6 +128,7 @@ export async function renderPhoto(ctx) {
     paint(
       ctx.main,
       html`${backHead('Take a photo')}
+        <div data-ai-promo></div>
         <div class="lite-capture">
           <span class="lite-capture-art">${icon('camera')}</span>
           <p>Lay the item flat or hang it up, in good light, with nothing else in the picture.</p>
@@ -136,6 +147,20 @@ export async function renderPhoto(ctx) {
           ${error ? failure("This photo can't be used", error) : ''}
         </div>`,
     );
+    // With Rotation AI on, the photo screen says up front what it will do with the photo.
+    const promo = ctx.main.querySelector('[data-ai-promo]');
+    web.status().then(({ live, photoEngine }) => {
+      if (!ctx.live() || !live || !PHOTO_SENDS[photoEngine] || !promo.isConnected) return;
+      paint(
+        promo,
+        html`<section class="panel lite-ai is-hero lite-ai-promo stack stack-xs" aria-labelledby="ai-promo-heading">
+          <h2 id="ai-promo-heading">${icon('sparkle')}Rotation AI does the rest</h2>
+          <p>${EXACT_ENGINES.has(photoEngine)
+            ? 'After your photo, Rotation AI finds the exact item online, then fills in its name, kind and color. You check everything before it’s saved.'
+            : 'After your photo, Rotation AI names the item and fills in its kind and color. You check everything before it’s saved.'}</p>
+        </section>`,
+      );
+    });
     for (const input of ctx.main.querySelectorAll('[data-file]')) {
       input.addEventListener(
         'change',

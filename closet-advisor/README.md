@@ -74,6 +74,9 @@ you need to track the clothes you own:
     with a link back to the store page.
 - **Outfits:** name an outfit and tap two to twelve items. Deleting an item takes it out of its
   outfits.
+- **Logo:** a white hanger inside an orange rotation arrow on indigo (`lite/icons/logo.svg`, with
+  180, 192 and 512 px PNGs for home screens). It is the tab icon, the home-screen icon, the top
+  bar's mark on wide screens and the empty closet's picture.
 - **Rotation AI outfits:** with the server running and `ANTHROPIC_API_KEY` set, the Outfits tab
   has **Make outfits for me**: Claude Haiku 5.5 (`ANTHROPIC_OUTFIT_MODEL` to change it) puts
   outfits together from your closet, matching items by kind and color, with a name and a reason
