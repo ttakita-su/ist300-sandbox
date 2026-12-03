@@ -1,0 +1,12 @@
+# What gcloud run deploy --source leaves on this computer. Keys stay here: they reach Cloud Run
+# through Secret Manager, never in the upload.
+.gcloudignore
+.env
+.env.*
+!.env.example
+node_modules
+tests
+docs
+supabase
+.git
+.gitignore

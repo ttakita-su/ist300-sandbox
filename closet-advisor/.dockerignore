@@ -1,0 +1,14 @@
+# Never put keys or local files into the image.
+.env
+.env.*
+!.env.example
+node_modules
+tests
+docs
+supabase
+.git
+.gitignore
+.gcloudignore
+.dockerignore
+Dockerfile
+*.md
