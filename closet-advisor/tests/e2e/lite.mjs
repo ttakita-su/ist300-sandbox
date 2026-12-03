@@ -391,6 +391,13 @@ try {
   await ideas.locator('.lite-outfit', { hasText: 'Blue and black' }).waitFor();
   assert.equal(await ideas.locator('.lite-outfits:not(.lite-idea-list) > li').count(), 2, 'saved next to the Demo fit');
   await ideas.locator('.lite-idea a', { hasText: 'Saved' }).waitFor();
+  // Done: the ✕ closes the panel, and it stays closed on the way back to Outfits.
+  await ideas.click('[data-ideas-close]');
+  assert.equal(await ideas.locator('.lite-ideas').count(), 0, 'the panel is closed');
+  await go(ideas, '/closet');
+  await go(ideas, '/outfits');
+  await ideas.locator('.lite-outfit', { hasText: 'Blue and black' }).waitFor();
+  assert.equal(await ideas.locator('.lite-ideas').count(), 0, 'still closed after coming back');
   await ideasContext.close();
 
   // Without the local server: search online says how to start it; photos still work.

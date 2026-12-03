@@ -12,12 +12,17 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 // Rotation AI's latest outfit ideas, kept while the app is open so saving one (which redraws the
 // list) doesn't lose the others. Each is { name, itemIds, why, savedId: string|null }.
 let ideas = [];
+// Closed with the panel's ✕: it stays away until the app is opened again.
+let ideasClosed = false;
 
 /** The Rotation AI panel: the button, then the ideas, each with Save outfit. */
 function ideasPanel(byId, { busy = false, failure = null } = {}) {
   const shown = ideas.map((idea) => ({ ...idea, parts: idea.itemIds.map((id) => byId.get(id)).filter(Boolean) })).filter((idea) => idea.parts.length >= LIMITS.outfitMin);
   return html`<section class="panel lite-ai lite-ideas stack stack-sm" aria-labelledby="ideas-heading">
-    <h2 id="ideas-heading">${icon('sparkle')}Rotation AI outfits</h2>
+    <div class="lite-ideas-head">
+      <h2 id="ideas-heading">${icon('sparkle')}Rotation AI outfits</h2>
+      <button type="button" class="icon-btn" data-ideas-close aria-label="Close Rotation AI outfits">${icon('x')}</button>
+    </div>
     <p>Rotation AI puts outfits together from your closet, matching your clothes by kind and color.</p>
     <p class="small muted" id="ideas-sends">Sends the names, kinds and colors of your clothes (never your photos) to Anthropic's Claude. Rotation doesn't keep a copy.</p>
     <button type="button" class="btn btn-primary btn-block" data-ideas-go aria-describedby="ideas-sends" ${busy ? raw('disabled aria-busy="true"') : ''}>
@@ -45,13 +50,22 @@ function ideasPanel(byId, { busy = false, failure = null } = {}) {
 
 /** Shows the Rotation AI panel in `box` when the server has the outfit generator. */
 async function wireIdeas(ctx, box, items) {
-  if (!box || items.length < LIMITS.outfitMin || typeof web.suggestOutfits !== 'function') return;
+  if (!box || ideasClosed || items.length < LIMITS.outfitMin || typeof web.suggestOutfits !== 'function') return;
   const { live, outfitEngine } = await web.status();
   if (!ctx.live() || !live || !outfitEngine) return;
   const byId = new Map(items.map((i) => [i.id, i]));
   const draw = (state) => {
     paint(box, ideasPanel(byId, state));
     box.querySelector('[data-ideas-go]').addEventListener('click', () => go(), { signal: ctx.signal });
+    box.querySelector('[data-ideas-close]').addEventListener(
+      'click',
+      () => {
+        ideasClosed = true;
+        paint(box, '');
+        ctx.main.focus({ preventScroll: true });
+      },
+      { signal: ctx.signal },
+    );
     for (const button of box.querySelectorAll('[data-save-idea]')) {
       button.addEventListener('click', () => withBusy(button, () => save(Number(button.dataset.saveIdea))), { signal: ctx.signal });
     }
@@ -64,7 +78,8 @@ async function wireIdeas(ctx, box, items) {
     draw({ busy: true });
     say('Putting outfits together…');
     const res = await web.suggestOutfits({ items: items.map(({ id, name, kind, color }) => ({ id, name, kind, color })), count: 3 });
-    if (!ctx.live()) return;
+    // Closed while Claude worked: the answer doesn't bring the panel back.
+    if (!ctx.live() || ideasClosed) return;
     if (res.status !== 'ok') {
       draw({ failure: res.reason || 'Try again in a moment.' });
       say(`No outfits this time. ${res.reason ?? ''}`);

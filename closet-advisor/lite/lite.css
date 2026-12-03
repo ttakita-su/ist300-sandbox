@@ -364,3 +364,5 @@
 .lite-ai-promo h2 { font-size: var(--text-md); }
 .lite-ai-promo p { font-size: var(--text-sm); }
 .lite-ai-promo + .lite-capture { margin-top: var(--s4); }
+.lite-ideas-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.lite-ideas-head h2 { margin: 0; }
