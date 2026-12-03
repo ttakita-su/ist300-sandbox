@@ -319,7 +319,7 @@ export async function renderPhoto(ctx) {
       <p class="small muted">The label is filled in below. Change anything that's wrong.</p>
       ${best
         ? html`<div class="lite-best">
-            <p class="lite-best-head">Best match online</p>
+            <p class="lite-best-head">${ai.similar ? 'No exact match online. The closest item for its label' : 'Best match online'}</p>
             <div class="lite-best-row">
               ${bestImage
                 ? html`<img class="lite-result-img" src="${safeUrl(bestImage)}" alt="" referrerpolicy="no-referrer">`
@@ -398,7 +398,8 @@ export async function renderPhoto(ctx) {
     go('best', res.query);
     await new Promise((resolve) => setTimeout(resolve, 500));
     if (!ctx.live() || mine !== aiTurn) return;
-    ai = { label: res.query ?? '', rows: resultRows(res) };
+    // mode 'similar': Google found no exact match, so these came from a search for the label.
+    ai = { label: res.query ?? '', rows: resultRows(res), similar: res.mode === 'similar' };
     link = null;
     matchPicture = null;
     const fromLabel = formFromLabel(ai.label);

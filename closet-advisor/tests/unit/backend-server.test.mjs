@@ -724,7 +724,7 @@ test('Google and Claude together: Claude names the item, Google pages lead, and 
   assert.equal((await createCombinedVision(googleOk, claudeDown).identify(new Uint8Array([1]), 'image/jpeg')).query, 'white sneaker', "Google's guess when Claude fails");
   const claudeOnly = await createCombinedVision(googleNone, claudeOk).identify(new Uint8Array([1]), 'image/jpeg');
   assert.equal(claudeOnly.ok, true);
-  assert.deepEqual(claudeOnly.pages, []);
+  assert.equal(claudeOnly.pages, undefined, 'no pages at all when Google failed (not "found none")');
   assert.equal((await createCombinedVision(googleNone, claudeDown).identify(new Uint8Array([1]), 'image/jpeg')).ok, false);
 });
 
@@ -765,11 +765,18 @@ test('POST /api/lens in exact mode (Rotation Lite): only Google\'s own matches w
     assert.deepEqual(answer.results.map((r) => [r.url, r.match, r.imageUrl]), pages.map((p) => [p.url, p.match, p.imageUrl]));
     assert.equal(upstream.requests.length, 0, 'nothing is searched for the name');
 
-    found = [];
-    const none = (await post(Buffer.concat([fixtureImage('/court-classic-white.jpg'), Buffer.from([0])]))).json;
-    assert.equal(none.status, 'no_match');
-    assert.match(none.reason, SENTENCE);
-    assert.equal(none.query, 'court classic white sneaker');
+    // No exact match (or Google couldn't answer: no pages at all): similar items for the name instead.
+    for (const pagesNow of [[], undefined]) {
+      found = pagesNow;
+      const before = upstream.requests.length;
+      const similar = (await post(Buffer.concat([fixtureImage('/court-classic-white.jpg'), Buffer.from([pagesNow ? 0 : 1])]))).json;
+      assert.equal(similar.status, 'ok');
+      assert.equal(similar.mode, 'similar', 'marked as not exact');
+      assert.equal(similar.query, 'court classic white sneaker');
+      assert.ok(similar.shopping.length + similar.results.length > 0, 'similar items come back');
+      // The second time, the same name is answered from the 15-minute search cache.
+      if (pagesNow) assert.ok(upstream.requests.length > before, 'Bing was searched for the name');
+    }
   } finally {
     await server.close();
   }

@@ -15,8 +15,8 @@ export function createCombinedVision(google, claude) {
       google.identify(bytes, mime, opts).catch(() => ({ ok: false, status: 'unavailable', code: 'error' })),
       claude.identify(bytes, mime, opts).catch(() => ({ ok: false, status: 'unavailable', code: 'error' })),
     ]);
-    const pages = seen.ok && Array.isArray(seen.pages) ? seen.pages : [];
-    if (named.ok) return { ...named, pages };
+    // Pages only when Google answered: no `pages` at all means Google failed, not that it found none.
+    if (named.ok) return seen.ok && Array.isArray(seen.pages) ? { ...named, pages: seen.pages } : named;
     if (seen.ok) return seen;
     return named;
   }

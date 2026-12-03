@@ -75,7 +75,6 @@ const REASONS = {
   photoEmpty: 'The photo was empty. Take or choose the photo again.',
   photoLarge: 'The photo is larger than 6 MB. Choose a smaller photo, then try again.',
   photoNoMatch: "Bing couldn't name the item in this photo. Try a closer photo with the item filling the frame, or search by name.",
-  photoNoExact: "Google didn't find this item anywhere online. Try a closer photo with the item filling the frame, or search by name.",
   photoBlocked: "Bing isn't accepting automated photo searches from this computer right now. Try again in about 30 minutes, or search by name.",
   photoSession: "Bing's photo search page has changed, so the photo couldn't be sent. Search by name instead.",
   photoVerification:
@@ -252,7 +251,7 @@ export async function searchPhotoByName(vision, bing, bytes, mime, { now = Date.
     .filter((r) => !seen.has(r.url) && seen.add(r.url))
     .slice(0, MAX_PHOTO_RESULTS)
     .map((r, i) => ({ ...r, id: `web_${i + 1}` }));
-  return { status: 'ok', engine: vision.engine ?? 'claude', query: named.query, shopping: shop.ok ? shop.listings : [], results };
+  return { status: 'ok', engine: vision.engine ?? 'claude', ...(exact ? { mode: 'similar' } : {}), query: named.query, shopping: shop.ok ? shop.listings : [], results };
 }
 
 /**
