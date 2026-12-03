@@ -2,7 +2,8 @@
 // Pure and Node-safe (no DOM, no storage), so tests/unit/lite.test.mjs can check every rule.
 //
 //   Item   { id, name, kind, color, photo: Blob|null, photoFrom: 'camera'|'store'|null,
-//            addedBy: 'photo'|'online', link: Link|null, addedAt, updatedAt }
+//            addedBy: 'photo'|'online'|'example', link: Link|null,
+//            credit?: { text, url|null }|null (where an example's picture came from), addedAt, updatedAt }
 //   Link   { url, host, title, priceText }   the store page an online item came from
 //   Outfit { id, name, itemIds: string[], createdAt, updatedAt }
 import { COLOR_BY_NAME, PICKABLE_COLORS, colorLabel } from '../../js/data/colors.js';

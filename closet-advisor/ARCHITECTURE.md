@@ -320,10 +320,18 @@ catalog, recommendations, wishlist or offers.
   and `outfits`, keyPath `id`), with an in-memory fallback that the closet warns about. No
   accounts, no access rules: it is one person's browser.
   - Item `{ id, name, kind, color, photo: Blob|null, photoFrom: 'camera'|'store'|null,
-    addedBy: 'photo'|'online', link: { url, host, title, priceText }|null, addedAt, updatedAt }`.
+    addedBy: 'photo'|'online'|'example', link: { url, host, title, priceText }|null,
+    credit?: { text, url|null }|null, addedAt, updatedAt }`.
     `kind` is one of `lite/js/model.js` `KINDS`; `color` a pickable name from `js/data/colors.js`.
   - Outfit `{ id, name, itemIds, createdAt, updatedAt }`, 2–12 items. Deleting an item removes
     it from every outfit in the same transaction.
+  - Example outfit: `lite/js/demo.js` `addExampleOnce()` runs before the first screen. When the
+    `localStorage` key `rotation-lite.example.v1` is unset and the closet is empty, it adds the
+    "Demo fit" (`fit_example`) and three items with fixed ids (`itm_example_*`, `addedBy:
+    'example'`, pictures fetched from `lite/demo/` and kept as Blobs, each with a `credit`), then
+    sets the key; a closet with items only sets the key. `removeExamples()` deletes the example
+    items, takes them out of every outfit, and deletes `fit_example`, in one transaction. The
+    browser test skips the example by setting the key before the first load.
 - **Rules:** `lite/js/model.js` is pure and Node-safe: `checkItem`, `checkOutfit`, `guessKind`
   (title words first, then `web-guess.js`'s category and type), `formFromDraft` and
   `linkFromDraft` (from `draftFromWeb`), `asStoreLink`, `withoutItem`. Tested in

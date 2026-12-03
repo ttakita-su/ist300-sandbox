@@ -38,8 +38,19 @@ const problems = [];
 const isLocal = (url) => url.hostname === '127.0.0.1';
 const isFixture = (url) => url.hostname.endsWith('.fixture.alt');
 
-async function openLite(base, route = '/closet') {
+/** Opens Lite in a new phone context. The example outfit is skipped unless `example` is true. */
+async function openLite(base, route = '/closet', { example = false } = {}) {
   const context = await browser.newContext({ viewport: PHONE, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  if (!example) {
+    // Only on the context's first page load, so a test can clear the flag and reload.
+    await context.addInitScript(() => {
+      try {
+        if (localStorage.getItem('e2e.example-skipped')) return;
+        localStorage.setItem('e2e.example-skipped', '1');
+        localStorage.setItem('rotation-lite.example.v1', 'skipped by the test');
+      } catch {}
+    });
+  }
   await context.route((url) => !isLocal(url) && !isFixture(url), (r) => {
     problems.push(`would leave this machine: ${r.request().url()}`);
     return r.abort();
@@ -71,7 +82,7 @@ async function until(page, check, timeoutMs = 20000) {
     if (await page.evaluate(check)) return;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  const seen = await page.evaluate(() => ({ hash: location.hash, h1: document.querySelector('main h1')?.textContent, files: document.querySelectorAll('[data-file]').length, capture: document.querySelectorAll('.lite-capture').length }));
+  const seen = await page.evaluate(() => ({ hash: location.hash, h1: document.querySelector('main h1')?.textContent, files: document.querySelectorAll('[data-file]').length, capture: document.querySelectorAll('.lite-capture').length, html: document.querySelector('.lite-capture')?.innerHTML.replace(/\s+/g, ' ').slice(0, 600) }));
   throw new Error(`timed out waiting for ${check}; the page shows ${JSON.stringify(seen)}`);
 }
 
@@ -306,6 +317,51 @@ try {
   await addByPhoto(still, { name: 'Grey hoodie', kind: 'Top' });
   await noSideScroll(still, 'closet (static server)');
   await offline.close();
+
+  // A first visit to an empty closet starts with the example Demo fit (on the static server too):
+  // three items with their pictures, labeled as examples, removable, and gone for good once removed.
+  const { context: fresh, page: first } = await openLite(plain.url, '/closet', { example: true });
+  await first.locator('.tile', { hasText: 'Supreme Box Logo hoodie' }).waitFor();
+  assert.equal(await tiles(first).count(), 3, 'three example items');
+  await picturesLoaded(first);
+  assert.equal(await first.locator('main .tile img').count(), 3, 'each example item has its picture');
+  await first.locator('.lite-example-note', { hasText: 'The Demo fit is an example' }).waitFor();
+  await noSideScroll(first, 'closet with the example');
+  await shot(first, 'example-closet');
+  await go(first, '/outfits');
+  await first.locator('.lite-outfit', { hasText: 'Demo fit' }).waitFor();
+  assert.match(await first.locator('.lite-outfit', { hasText: 'Demo fit' }).innerText(), /3 items: Supreme Box Logo hoodie, Levi's 501 jeans, Air Jordan 1 Retro High OG 'UNC'/);
+  await go(first, '/item/itm_example_jeans');
+  const facts = await first.locator('.lite-facts').innerText();
+  assert.match(facts, /as an example/);
+  assert.match(facts, /Michael Carian/, 'the Creative Commons credit is shown');
+  await go(first, '/item/itm_example_shoes');
+  assert.match(await first.locator('.lite-facts').innerText(), /KicksCrew/);
+  // A reload doesn't add it twice.
+  await first.reload();
+  await first.waitForSelector('html[data-ready="true"]');
+  await go(first, '/closet');
+  await first.locator('.tile', { hasText: 'Supreme Box Logo hoodie' }).waitFor();
+  assert.equal(await tiles(first).count(), 3, 'still three items after a reload');
+  await first.click('[data-remove-examples]');
+  await first.locator('main h2', { hasText: 'Your closet is empty' }).waitFor();
+  await go(first, '/outfits');
+  await first.locator('main h2', { hasText: 'No outfits yet' }).waitFor();
+  // Removed for good: an empty closet after a reload stays empty.
+  await first.reload();
+  await first.waitForSelector('html[data-ready="true"]');
+  await go(first, '/closet');
+  await first.locator('main h2', { hasText: 'Your closet is empty' }).waitFor();
+  await fresh.close();
+
+  // A closet that already has items never gets the example.
+  const { context: owned, page: mine } = await openLite(plain.url, '/closet', { example: false });
+  await addByPhoto(mine, { name: 'Navy tee', kind: 'Top' });
+  await mine.evaluate(() => localStorage.removeItem('rotation-lite.example.v1'));
+  await mine.reload();
+  await mine.waitForSelector('html[data-ready="true"]');
+  assert.equal(await tiles(mine).count(), 1, 'no example added to a closet with items');
+  await owned.close();
 
   assert.deepEqual(problems, [], problems.join('\n'));
   console.log('Rotation Lite: all checks passed.');

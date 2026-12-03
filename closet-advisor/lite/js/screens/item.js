@@ -1,5 +1,5 @@
 // Rotation Lite: one item. Its picture and details, the outfits it's in, Edit and Delete.
-import { html, render as paint } from '../../../js/lib/html.js';
+import { html, render as paint, safeUrl } from '../../../js/lib/html.js';
 import { icon } from '../../../js/lib/icons.js';
 import { confirmDialog, toast, toastError, withBusy } from '../../../js/lib/ui.js';
 import { colorLabel } from '../../../js/data/colors.js';
@@ -42,7 +42,10 @@ export async function render(ctx) {
           <dl class="facts lite-facts">
             <div><dt>Kind</dt><dd>${kindOne(item.kind)}</dd></div>
             <div><dt>Color</dt><dd>${item.color ? html`${swatch(item.color)} ${colorLabel(item.color)}` : 'Not set'}</dd></div>
-            <div><dt>Added</dt><dd>${day(item.addedAt)}, ${item.addedBy === 'online' ? 'from an online search' : 'from your photo'}</dd></div>
+            <div><dt>Added</dt><dd>${day(item.addedAt)}, ${item.addedBy === 'example' ? 'as an example' : item.addedBy === 'online' ? 'from an online search' : 'from your photo'}</dd></div>
+            ${item.credit?.text
+              ? html`<div><dt>Picture</dt><dd>${item.credit.url ? html`<a href="${safeUrl(item.credit.url)}" target="_blank" rel="noopener noreferrer">${item.credit.text}</a>` : item.credit.text}</dd></div>`
+              : ''}
             ${item.link
               ? html`<div><dt>Store</dt><dd>${storeLink(item.link)}${item.link.priceText ? html`<span class="muted"> · ${item.link.priceText} when you added it</span>` : ''}</dd></div>`
               : ''}

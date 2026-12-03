@@ -137,3 +137,25 @@ test('formFromLabel turns Rotation AI label into the form: name, kind and color'
   assert.deepEqual(formFromLabel(''), { name: '', kind: null, color: null });
   assert.equal(formFromLabel('x'.repeat(200)).name.length, 80);
 });
+
+test('the example outfit: valid items and outfit, pictures on disk and served, credits for every picture', async () => {
+  const { EXAMPLE, EXAMPLE_FLAG, isExample } = await import('../../lite/js/demo.js');
+  const { existsSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  assert.equal(EXAMPLE_FLAG, 'rotation-lite.example.v1');
+  const ids = new Set(EXAMPLE.items.map((i) => i.id));
+  assert.equal(ids.size, 3);
+  for (const item of EXAMPLE.items) {
+    assert.deepEqual(checkItem(item), { ok: true, value: { name: item.name, kind: item.kind, color: item.color } }, item.name);
+    assert.match(item.id, /^itm_[\w-]+$/, 'the router accepts the id');
+    const file = fileURLToPath(new URL(item.picture, new URL('../../lite/js/demo.js', import.meta.url)));
+    assert.ok(existsSync(file), `${item.picture} exists`);
+    assert.ok(staticFile(`/lite/demo/${file.split('/').pop()}`), 'the local server serves the picture');
+    assert.ok(item.credit?.text, `${item.name} says where its picture came from`);
+    if (item.link) assert.ok(linkFromDraft({ web: { url: item.link.url } }), 'store links are http(s)');
+  }
+  assert.deepEqual(checkOutfit(EXAMPLE.outfit, ids), { ok: true, value: { name: 'Demo fit', itemIds: EXAMPLE.outfit.itemIds } });
+  assert.deepEqual(EXAMPLE.items.map((i) => i.kind), ['tops', 'bottoms', 'shoes'], 'listed top to bottom');
+  assert.equal(isExample({ addedBy: 'example' }), true);
+  assert.equal(isExample({ addedBy: 'photo' }), false);
+});

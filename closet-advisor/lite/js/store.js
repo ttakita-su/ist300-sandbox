@@ -207,6 +207,55 @@ export async function deleteOutfit(id) {
   await write({ outfits: { del: [id] } });
 }
 
+/**
+ * Adds the example outfit and its items in one transaction (lite/js/demo.js decides when). The
+ * ids are fixed, so a second run, or two tabs at once, writes the same records again rather than
+ * adding copies.
+ * @param {{ items: Array<{ id: string, name: string, kind: string, color: string|null, photo: Blob|null,
+ *   link?: object|null, credit?: object|null }>, outfit: { id: string, name: string, itemIds: string[] } }} example
+ */
+export async function addExample({ items, outfit }) {
+  const stamp = Date.now();
+  // A millisecond apart, so newest-first lists them in the order given (top to bottom).
+  const at = (i) => new Date(stamp - i).toISOString();
+  const records = items.map((item, i) => ({
+    id: item.id,
+    name: item.name,
+    kind: item.kind,
+    color: item.color ?? null,
+    photo: item.photo ?? null,
+    photoFrom: item.photo ? 'store' : null,
+    addedBy: 'example',
+    link: item.link ?? null,
+    credit: item.credit ?? null,
+    addedAt: at(i),
+    updatedAt: at(i),
+  }));
+  const fit = { id: outfit.id, name: outfit.name, itemIds: [...outfit.itemIds], createdAt: at(0), updatedAt: at(0) };
+  await write({ items: { put: records }, outfits: { put: [fit] } });
+}
+
+/**
+ * Deletes the example items, takes them out of every outfit, and deletes the example outfit.
+ * @param {string} exampleOutfitId
+ * @returns {Promise<number>} items deleted
+ */
+export async function removeExamples(exampleOutfitId) {
+  const [items, outfits] = await Promise.all([all('items'), all('outfits')]);
+  const ids = items.filter((i) => i.addedBy === 'example').map((i) => i.id);
+  const stamp = now();
+  let kept = outfits.filter((o) => o.id !== exampleOutfitId);
+  for (const id of ids) {
+    const { changed } = withoutItem(kept, id, stamp);
+    const byId = new Map(changed.map((o) => [o.id, o]));
+    kept = kept.map((o) => byId.get(o.id) ?? o);
+  }
+  const changedOutfits = kept.filter((o) => !outfits.includes(o));
+  const delOutfits = outfits.some((o) => o.id === exampleOutfitId) ? [exampleOutfitId] : [];
+  await write({ items: { del: ids }, outfits: { put: changedOutfits, del: delOutfits } });
+  return ids.length;
+}
+
 /** Deletes every item and outfit. */
 export async function clearAll() {
   const [items, outfits] = await Promise.all([all('items'), all('outfits')]);

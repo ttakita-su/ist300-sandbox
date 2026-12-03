@@ -3,6 +3,7 @@
 import { html, render as paint } from '../../../js/lib/html.js';
 import { icon } from '../../../js/lib/icons.js';
 import { confirmDialog, downloadBlob, toast, toastError, withBusy } from '../../../js/lib/ui.js';
+import { isExample, removeExampleOutfit } from '../demo.js';
 import { KINDS } from '../model.js';
 import { clearAll, exportAll, isKept, isSaved, listItems } from '../store.js';
 import { itemTile } from '../views.js';
@@ -23,7 +24,7 @@ export async function render(ctx) {
         <strong>This browser isn't keeping your closet</strong>
         <span>What you add stays only until you close this tab.</span>
       </div></div>`
-    : items.length && kept === false
+    : items.some((i) => !isExample(i)) && kept === false
       ? html`<div class="notice notice-info" role="note">${icon('info')}<div class="stack stack-xs">
           <strong>Keep a copy of your closet</strong>
           <span>Some browsers clear saved sites after a while, or when a private window closes. Use Download a copy below now and then.</span>
@@ -50,6 +51,14 @@ export async function render(ctx) {
     return;
   }
 
+  const exampleNote = items.some(isExample)
+    ? html`<div class="notice notice-info lite-example-note" role="note">${icon('info')}<div class="stack stack-xs">
+        <strong>The Demo fit is an example</strong>
+        <span>It shows what Rotation Lite does. Remove it whenever you like; it won't come back.</span>
+        <div><button type="button" class="btn btn-secondary" data-remove-examples>${icon('trash')}Remove the examples</button></div>
+      </div></div>`
+    : '';
+
   paint(
     ctx.main,
     html`<header class="screen-head">
@@ -57,6 +66,7 @@ export async function render(ctx) {
         <a class="btn btn-primary lite-head-add" href="#/add">${icon('plus')}Add clothes</a>
       </header>
       ${notSavedNote}
+      ${exampleNote}
       ${kinds.length > 1
         ? html`<div class="cluster lite-filter" role="group" aria-label="Show">
             <button type="button" class="chip" data-kind="" aria-pressed="true">All <span class="count">${items.length}</span></button>
@@ -91,6 +101,24 @@ export async function render(ctx) {
       { signal: ctx.signal },
     );
   }
+  const removeButton = ctx.main.querySelector('[data-remove-examples]');
+  removeButton?.addEventListener(
+    'click',
+    () =>
+      withBusy(removeButton, async () => {
+        try {
+          await removeExampleOutfit();
+        } catch (error) {
+          toastError(error, "Your browser couldn't remove the examples. Try again.");
+          return;
+        }
+        toast('Removed the example items and the Demo fit.');
+        if (!ctx.live()) return;
+        await render(ctx);
+        ctx.main.focus({ preventScroll: true });
+      }),
+    { signal: ctx.signal },
+  );
   wireData(ctx);
 }
 

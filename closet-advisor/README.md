@@ -57,7 +57,8 @@ you need to track the clothes you own:
   (IndexedDB, in a database of its own), on that device only. **Download a copy** saves a file
   with your items, photos and outfits; **Delete everything** clears it.
 - **Three tabs:** Closet, Add clothes, and Outfits. There is no Discover, no Wishlist, no
-  "I want it", and no demo catalog, brands, retailers or prices.
+  "I want it", and no demo catalog, brands, retailers or prices (apart from the one labeled
+  example outfit below).
 - **Two ways to add clothes:**
   - **Take a photo:** take or choose a photo, give it a name and a kind (Top, Bottoms, Dress,
     Outerwear, Shoes, Bag, Accessory, Other) and, if you like, a main color. This works anywhere,
@@ -68,6 +69,14 @@ you need to track the clothes you own:
     with a link back to the store page.
 - **Outfits:** name an outfit and tap two to twelve items. Deleting an item takes it out of its
   outfits.
+- **An example to start with:** the first time a browser opens an empty closet, it gets a
+  labeled **Demo fit**: a Supreme Box Logo hoodie, Levi's 501 jeans and Air Jordan 1 "UNC"s
+  (`lite/js/demo.js`, pictures in `lite/demo/`). **Remove the examples** on the closet deletes
+  them, and they never come back in that browser; a closet that already has items never gets
+  them. The jeans photo is Michael Carian's, CC BY-SA 2.0, via Wikimedia Commons. The hoodie
+  and sneaker pictures come from Stadium Goods' and KicksCrew's listings; they belong to their
+  owners, and this project has no license for them, so replace them before any use beyond a
+  class demo.
 
 Open it at `/lite/` on the address `npm start` prints, for example
 `http://127.0.0.1:8130/lite/`. On GitHub Pages

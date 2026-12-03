@@ -5,6 +5,7 @@
 // waiting on storage or the network checks ctx.live() before drawing.
 import { html, render } from '../../js/lib/html.js';
 import { icon } from '../../js/lib/icons.js';
+import { addExampleOnce } from './demo.js';
 import { releasePhotos } from './media.js';
 import * as closet from './screens/closet.js';
 import * as item from './screens/item.js';
@@ -132,4 +133,7 @@ document.querySelector('.skip-link')?.addEventListener('click', (event) => {
 });
 
 window.addEventListener('hashchange', route);
-route();
+// A first visit to an empty closet starts with the example outfit; nothing here may stop the app.
+addExampleOnce()
+  .catch((error) => console.warn('Example outfit:', error))
+  .finally(route);
