@@ -75,6 +75,7 @@ const REASONS = {
   photoEmpty: 'The photo was empty. Take or choose the photo again.',
   photoLarge: 'The photo is larger than 6 MB. Choose a smaller photo, then try again.',
   photoNoMatch: "Bing couldn't name the item in this photo. Try a closer photo with the item filling the frame, or search by name.",
+  photoNoExact: "Google didn't find this item anywhere online. Try a closer photo with the item filling the frame, or search by name.",
   photoBlocked: "Bing isn't accepting automated photo searches from this computer right now. Try again in about 30 minutes, or search by name.",
   photoSession: "Bing's photo search page has changed, so the photo couldn't be sent. Search by name instead.",
   photoVerification:
@@ -224,12 +225,23 @@ function namingFailure(vision, named) {
  * @param {{ now?: () => number, named?: object|null, remember?: (named: object) => void }} [opts]
  * @returns {Promise<{ status: 'ok', engine: 'claude' | 'local', query, shopping, results } | { status: 'no_match' | 'blocked' | 'unavailable', reason }>}
  */
-export async function searchPhotoByName(vision, bing, bytes, mime, { now = Date.now, named = null, remember = () => {} } = {}) {
+export async function searchPhotoByName(vision, bing, bytes, mime, { now = Date.now, named = null, remember = () => {}, exact = false } = {}) {
   const deadline = now() + PHOTO_BUDGET_MS;
   if (!named) {
     named = await vision.identify(bytes, mime, { deadline });
     if (!named.ok) return namingFailure(vision, named);
     remember(named);
+  }
+  // Exact mode, like a visual search: only the pages Google's reverse image search found for the
+  // photo itself, with their pictures. The name only fills in the form; nothing is searched for it.
+  // When Google found none (or couldn't answer), the name search below runs instead, marked
+  // mode 'similar' so the page can say these aren't exact matches.
+  if (exact) {
+    const pages = Array.isArray(named.pages) ? named.pages : [];
+    if (pages.length) {
+      const results = pages.slice(0, MAX_PHOTO_RESULTS).map((r, i) => ({ ...r, id: `web_${i + 1}` }));
+      return { status: 'ok', engine: vision.engine ?? 'google', mode: 'exact', query: named.query, shopping: [], results };
+    }
   }
   const [web, shop] = await Promise.all([bing.webSearch(named.query, { deadline }), bing.shopping(named.query, { deadline })]);
   // Google's reverse image search found pages showing the photo: they lead, and still show when Bing fails.
@@ -260,13 +272,15 @@ export function createApiHandler({ upstream, allowedHosts, publicOrigins = new S
   const namedCache = createCache({ ttlMs: 15 * 60 * 1000, maxEntries: 200, now });
   const photoRuns = new Map();
 
-  async function photoSearch(bytes, mime) {
-    const key = createHash('sha256').update(bytes).digest('hex');
+  async function photoSearch(bytes, mime, { exact = false } = {}) {
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    // The name is shared by both modes; the answer differs, so each mode caches its own.
+    const key = exact ? `${hash}:exact` : hash;
     const hit = photoCache.get(key);
     if (hit) return hit;
     if (photoRuns.has(key)) return photoRuns.get(key);
     const run = (async () => {
-      if (vision) return searchPhotoByName(vision, bing, bytes, mime, { now, named: namedCache.get(key), remember: (named) => namedCache.set(key, named) });
+      if (vision) return searchPhotoByName(vision, bing, bytes, mime, { now, exact, named: namedCache.get(hash), remember: (named) => namedCache.set(hash, named) });
       const found = await bing.visualSearch(bytes, mime, { deadline: now() + PHOTO_BUDGET_MS });
       if (found.ok) return { status: 'ok', engine: 'bing', query: found.query, shopping: found.shopping, results: found.results };
       if (found.status === 'no_match') return { status: 'no_match', reason: REASONS.photoNoMatch };
@@ -303,7 +317,8 @@ export function createApiHandler({ upstream, allowedHosts, publicOrigins = new S
     '/api/lookup': { body: 'json', run: (args) => lookupProduct(upstream, args.url, { now }) },
     '/api/search': { body: 'json', run: (args) => searchStores(bing, args.query, { now }) },
     '/api/image': { body: 'json', run: (args) => downloadImage(upstream, args.url) },
-    '/api/lens': { body: 'photo', run: (bytes, mime) => photoSearch(bytes, mime) },
+    // X-Rotation-Photo-Mode: exact asks for the reverse image search's own matches only (Lite).
+    '/api/lens': { body: 'photo', run: (bytes, mime, req) => photoSearch(bytes, mime, { exact: req.headers['x-rotation-photo-mode'] === 'exact' }) },
     // Bing visual search has no separate naming step.
     ...(vision ? { '/api/lens/name': { body: 'photo', run: (bytes, mime) => photoName(bytes, mime) } } : {}),
   };
@@ -345,7 +360,7 @@ export function createApiHandler({ upstream, allowedHosts, publicOrigins = new S
         // it (no header: a page that only knew Bing) must not send it somewhere else.
         const shown = String(req.headers['x-rotation-photo-engine'] ?? 'bing').toLowerCase();
         if (shown !== status.engines.photo) return sendJson(res, 409, { status: 'unavailable', reason: REASONS.photoEngineChanged });
-        return sendJson(res, 200, await route.run(bytes, sniffed));
+        return sendJson(res, 200, await route.run(bytes, sniffed, req));
       }
       if (type !== 'application/json') return sendJson(res, 415, { status: 'invalid', reason: REASONS.json });
       const raw = await readBody(req, JSON_BODY_LIMIT);

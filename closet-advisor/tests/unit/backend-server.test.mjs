@@ -744,3 +744,33 @@ test('ROTATION_PUBLIC_URL: the server also answers at that one https address and
     await app.close();
   }
 });
+
+test('POST /api/lens in exact mode (Rotation Lite): only Google\'s own matches with their pictures, and Bing is never asked', async () => {
+  const pages = [
+    { id: 'web_1', title: 'Court Classic White | Shop', url: 'https://shop.example/court-classic-white', host: 'shop.example', snippet: 'Shows the same image as your photo.', match: 'exact', imageUrl: 'https://shop.example/img/court.jpg' },
+    { id: 'web_2', title: 'Best white sneakers', url: 'https://blog.example/best', host: 'blog.example', snippet: 'Shows part of an image like your photo.', match: 'partial', imageUrl: 'https://blog.example/a.jpg' },
+  ];
+  let found = pages;
+  const vision = { engine: 'google-claude', model: 'web-detection + fake', identify: async () => ({ ok: true, query: 'court classic white sneaker', brand: null, name: 'court classic white sneaker', color: 'white', kind: 'sneaker', pages: found }) };
+  const upstream = fixtureUpstream();
+  const server = await startAppServer({ port: 0, upstream, vision });
+  const post = (body, exact = true) =>
+    send({ method: 'POST', path: '/api/lens', port: server.port, headers: { 'Content-Type': 'image/jpeg', 'X-Rotation': '1', 'X-Rotation-Photo-Engine': 'google-claude', ...(exact ? { 'X-Rotation-Photo-Mode': 'exact' } : {}) }, body });
+  try {
+    const answer = (await post(fixtureImage('/court-classic-white.jpg'))).json;
+    assert.equal(answer.status, 'ok');
+    assert.equal(answer.mode, 'exact');
+    assert.equal(answer.query, 'court classic white sneaker', 'the name still comes back to fill in the form');
+    assert.deepEqual(answer.shopping, [], 'no Bing Shopping listings');
+    assert.deepEqual(answer.results.map((r) => [r.url, r.match, r.imageUrl]), pages.map((p) => [p.url, p.match, p.imageUrl]));
+    assert.equal(upstream.requests.length, 0, 'nothing is searched for the name');
+
+    found = [];
+    const none = (await post(Buffer.concat([fixtureImage('/court-classic-white.jpg'), Buffer.from([0])]))).json;
+    assert.equal(none.status, 'no_match');
+    assert.match(none.reason, SENTENCE);
+    assert.equal(none.query, 'court classic white sneaker');
+  } finally {
+    await server.close();
+  }
+});

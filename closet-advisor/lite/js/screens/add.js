@@ -17,9 +17,13 @@ const MAX_PAGES = 8;
 // Where a photo goes for a photo search, by the engine the local server uses. Bing visual search
 // (the fallback with no vision model) currently asks for browser verification, so Lite doesn't
 // offer the photo search with it.
+// With Google, Rotation AI works like a visual search: Google looks for this exact item from the
+// photo itself, and its own matches are the results (no search for a name).
+const EXACT_ENGINES = new Set(['google-claude', 'google']);
+
 const PHOTO_SENDS = {
-  'google-claude': "Sends this photo to Google to find matching items online, and to Anthropic's Claude to name it, then searches Bing Shopping for that name. Rotation doesn't keep a copy.",
-  google: "Sends this photo to Google to find matching items online, then searches Bing Shopping for what Google found. Rotation doesn't keep a copy.",
+  'google-claude': "Sends this photo to Google to find this exact item online, and to Anthropic's Claude to fill in its name, kind and color. Rotation doesn't keep a copy.",
+  google: "Sends this photo to Google to find this exact item online. Rotation doesn't keep a copy.",
   claude: "Sends this photo to Anthropic's Claude to name the item, then searches Bing Shopping for that name. Rotation doesn't keep a copy.",
   local: "Sends this photo to a vision model on the computer running Rotation to name the item, then searches Bing Shopping for that name. The photo doesn't go to any online service.",
 };
@@ -41,7 +45,9 @@ function aiSteps(engine) {
       done: (label) => (label ? `Labeled it “${label}”` : 'Labeled it'),
       wait: engine === 'local' ? 'This can take up to half a minute.' : 'This usually takes a few seconds.',
     },
-    { key: 'search', todo: 'Search stores for it', active: (label) => (label ? `Searching stores for “${label}”…` : 'Searching stores…'), done: () => 'Searched stores' },
+    EXACT_ENGINES.has(engine)
+      ? { key: 'search', todo: 'Find this exact item online', active: () => 'Looking online for this exact item…', done: () => 'Looked online' }
+      : { key: 'search', todo: 'Search stores for it', active: (label) => (label ? `Searching stores for “${label}”…` : 'Searching stores…'), done: () => 'Searched stores' },
     { key: 'best', todo: 'Pick the best match', active: () => 'Picking the best match…', done: () => 'Picked the best match' },
   ];
 }
@@ -104,6 +110,7 @@ export async function renderPhoto(ctx) {
   let photo = null;
   let photoSrc = null; // one object URL for the photo, shared by every repaint of this screen
   let link = null; // a store page the person picked from Rotation AI's matches
+  let matchPicture = null; // that match's picture, which can be kept instead of the person's photo
   // On a phone the camera and the photo library are different; on a computer both open the same picker.
   const touch = (navigator.maxTouchPoints ?? 0) > 0 || (window.matchMedia?.('(any-pointer: coarse)').matches ?? false);
 
@@ -141,6 +148,7 @@ export async function renderPhoto(ctx) {
             photoSrc = photoUrl(photo);
             ai = null;
             link = null;
+            matchPicture = null;
             manual = false;
           } catch (err) {
             if (!ctx.live()) return;
@@ -188,7 +196,11 @@ export async function renderPhoto(ctx) {
             <form class="stack" data-save novalidate ${showForm ? '' : raw('hidden')}>
               ${aiOn ? html`<h2 class="lite-form-head">${ai && !ai.failed ? 'Check the details' : 'Name it yourself'}</h2>` : ''}
               ${itemFields(values, 'photo')}
-              <p class="small muted" data-link-note ${link ? '' : raw('hidden')}>${link ? `Using the match from ${link.host}. Your own photo is kept.` : ''}</p>
+              <p class="small muted" data-link-note ${link ? '' : raw('hidden')}>${link ? `Using the match from ${link.host}.` : ''}</p>
+              <label class="lite-check" data-picture-choice ${matchPicture ? '' : raw('hidden')}>
+                <input type="checkbox" name="online-picture" checked>
+                <span>Keep the sharper picture from the match instead of my photo</span>
+              </label>
               <button type="submit" class="btn btn-primary btn-block">${icon('check')}Save to my closet</button>
             </form>
           </div>
@@ -209,6 +221,7 @@ export async function renderPhoto(ctx) {
       () => {
         ai = null;
         link = null;
+        matchPicture = null;
         manual = false;
         pickStep();
         ctx.main.focus({ preventScroll: true });
@@ -222,14 +235,31 @@ export async function renderPhoto(ctx) {
         clearErrors(form);
         const checked = checkItem(readItemFields(form));
         if (!checked.ok) return showErrors(form, checked.errors);
+        // The match's picture, when the person kept that choice; their own photo otherwise, or when
+        // the picture can't be downloaded.
+        const wantsOnline = Boolean(matchPicture) && !form.querySelector('[data-picture-choice]').hidden && form.querySelector('input[name="online-picture"]').checked;
         withBusy(form.querySelector('[type="submit"]'), async () => {
+          let kept = photo;
+          let from = 'camera';
+          let fellBack = false;
           try {
-            await addItem({ ...checked.value, photo, photoFrom: 'camera', addedBy: 'photo', link });
+            if (wantsOnline) {
+              const online = await downloadStoreImage(matchPicture);
+              if (online) {
+                kept = online;
+                from = 'store';
+              } else fellBack = true;
+            }
+            await addItem({ ...checked.value, photo: kept, photoFrom: from, addedBy: 'photo', link });
           } catch (error) {
             toastError(error, "Your browser couldn't save this item. Try again.");
             return;
           }
-          toast(`Added ${checked.value.name} to your closet.`);
+          toast(
+            fellBack
+              ? `Added ${checked.value.name}. The online picture couldn't be downloaded, so your photo is kept.`
+              : `Added ${checked.value.name} to your closet.`,
+          );
           if (ctx.live()) ctx.go('#/closet');
         });
       },
@@ -250,9 +280,11 @@ export async function renderPhoto(ctx) {
       if (picked.kind) form.querySelector(`input[name="kind"][value="${picked.kind}"]`).checked = true;
       if (picked.color) form.querySelector('select[name="color"]').value = picked.color;
       link = linkFromDraft(draft, row.listing?.priceText ?? null);
+      matchPicture = rowImage(row);
       const note = form.querySelector('[data-link-note]');
-      note.textContent = link ? `Using the match from ${link.host}. Your own photo is kept. Check the name, then save.` : 'Filled in from the match. Check the name, then save.';
+      note.textContent = link ? `Using the match from ${link.host}. Check the name, then save.` : 'Filled in from the match. Check the name, then save.';
       note.hidden = false;
+      form.querySelector('[data-picture-choice]').hidden = !matchPicture;
       announce(ctx, 'Filled in from the match. Check the name, then save.');
       form.querySelector('input[name="name"]').focus();
     };
@@ -279,7 +311,8 @@ export async function renderPhoto(ctx) {
       </section>`;
     }
     const title = best ? (best.listing?.title ?? best.result?.title ?? '') : '';
-    const meta = best ? (best.listing ? [best.listing.priceText, best.listing.seller].filter(Boolean).join(' · ') : best.result.host) : '';
+    const meta = best ? rowMeta(best) : '';
+    const bestImage = best ? rowImage(best) : null;
     return html`<section class="panel lite-ai stack stack-sm" aria-labelledby="ai-heading">
       <h2 id="ai-heading">${icon('sparkle')}Rotation AI's label</h2>
       <p class="lite-ai-label">${ai.label || 'No label'}</p>
@@ -288,8 +321,8 @@ export async function renderPhoto(ctx) {
         ? html`<div class="lite-best">
             <p class="lite-best-head">Best match online</p>
             <div class="lite-best-row">
-              ${best.listing?.imageUrl
-                ? html`<img class="lite-result-img" src="${safeUrl(best.listing.imageUrl)}" alt="" referrerpolicy="no-referrer">`
+              ${bestImage
+                ? html`<img class="lite-result-img" src="${safeUrl(bestImage)}" alt="" referrerpolicy="no-referrer">`
                 : html`<span class="lite-result-img">${icon('globe')}</span>`}
               <span class="lite-result-text"><span class="lite-result-title">${title}</span><span class="small muted">${meta}</span></span>
             </div>
@@ -299,7 +332,7 @@ export async function renderPhoto(ctx) {
             ? html`<details class="lite-more"><summary>See ${plural(more.length, 'more match', 'more matches')}</summary>
                 <div data-more-matches>${resultList(more, 'More matches')}</div></details>`
             : ''}`
-        : html`<p class="small">No store matches came up for this photo.</p>`}
+        : html`<p class="small">Nothing online matched this photo. Check the details below, or search by name.</p>`}
     </section>`;
   };
 
@@ -352,7 +385,7 @@ export async function renderPhoto(ctx) {
     let res;
     try {
       const copy = await searchCopy(photo);
-      res = await web.searchImage({ blob: copy, onProgress: (p) => go(p.step === 'preparing' ? 'prepare' : p.step === 'naming' ? 'label' : 'search', p.query) });
+      res = await web.searchImage({ blob: copy, exact: EXACT_ENGINES.has(engine), onProgress: (p) => go(p.step === 'preparing' ? 'prepare' : p.step === 'naming' ? 'label' : 'search', p.query) });
     } catch {
       res = { status: 'invalid' };
     }
@@ -367,6 +400,7 @@ export async function renderPhoto(ctx) {
     if (!ctx.live() || mine !== aiTurn) return;
     ai = { label: res.query ?? '', rows: resultRows(res) };
     link = null;
+    matchPicture = null;
     const fromLabel = formFromLabel(ai.label);
     // A label like "Court Classic White" doesn't say what it is; the best match's title usually does.
     const top = ai.rows[0];
@@ -388,12 +422,22 @@ function resultRows(res) {
   return [...listings, ...pages];
 }
 
+/** A result's picture: a shopping listing's, or the matching image Google found on a page. */
+const rowImage = (row) => row.listing?.imageUrl ?? row.result?.imageUrl ?? null;
+
+/** The line under a result: price and seller, or how closely Google matched it, and the site. */
+function rowMeta(row) {
+  if (row.listing) return [row.listing.priceText, row.listing.seller].filter(Boolean).join(' · ');
+  const how = row.result.match === 'exact' ? 'Same photo' : row.result.match === 'partial' ? 'Similar photo' : null;
+  return [how, row.result.host].filter(Boolean).join(' · ');
+}
+
 function resultList(rows, heading) {
   return html`<h2 class="lite-results-head">${heading}</h2>
     <ul class="lite-results">${rows.map((row, i) => {
       const title = row.listing?.title ?? row.result?.title ?? '';
-      const meta = row.listing ? [row.listing.priceText, row.listing.seller].filter(Boolean).join(' · ') : row.result.host;
-      const image = row.listing?.imageUrl;
+      const meta = rowMeta(row);
+      const image = rowImage(row);
       return html`<li><button type="button" class="lite-result" data-pick="${i}">
         ${image
           ? html`<img class="lite-result-img" src="${safeUrl(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">`

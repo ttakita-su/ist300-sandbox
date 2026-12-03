@@ -58,6 +58,14 @@ test('sends the photo to Cloud Vision web detection with the key in a header, an
     'tags are stripped from titles, and unsafe or search-engine links are dropped',
   );
   assert.equal(named.pages[0].host, 'shop.example');
+  assert.deepEqual(
+    named.pages.map((p) => [p.match, p.imageUrl]),
+    [
+      ['exact', 'https://shop.example/img/court.jpg'],
+      ['partial', 'https://blog.example/a.jpg'],
+    ],
+    'each page says how it matched and carries the matching picture, exact matches first',
+  );
 
   assert.equal(fake.calls.length, 1);
   const { url, init, body } = fake.calls[0];
@@ -66,7 +74,7 @@ test('sends the photo to Cloud Vision web detection with the key in a header, an
   assert.equal(init.method, 'POST');
   assert.equal(init.headers['x-goog-api-key'], KEY);
   assert.ok(init.signal instanceof AbortSignal, 'the request is bounded by the deadline');
-  assert.deepEqual(body, { requests: [{ image: { content: Buffer.from(PHOTO).toString('base64') }, features: [{ type: 'WEB_DETECTION', maxResults: 10 }] }] });
+  assert.deepEqual(body, { requests: [{ image: { content: Buffer.from(PHOTO).toString('base64') }, features: [{ type: 'WEB_DETECTION', maxResults: 16 }] }] });
 });
 
 test('with no best guess, the strongest web entity names it; with neither, it is no_match', async () => {

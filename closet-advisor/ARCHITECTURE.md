@@ -342,6 +342,16 @@ catalog, recommendations, wishlist or offers.
   page lives one folder down; store pictures are downloaded through `/api/image`, checked with
   `validateStoreImageBlob` and re-encoded. Result-list thumbnails are hot-linked with
   `referrerpolicy="no-referrer"`, as in the full app.
+- **Rotation AI (exact mode):** with a `google` or `google-claude` engine, Lite calls
+  `webProvider.searchImage({ exact: true })`, which sends `X-Rotation-Photo-Mode: exact` to
+  `/api/lens`. `searchPhotoByName` (`backend/routes.mjs`) then answers with Google web
+  detection's own pages only (`mode: 'exact'`, no Bing search for the name; `no_match` when
+  there are none). Each page carries `match` (`exact`: the same image; `partial`) and `imageUrl`,
+  the matching picture on it (`pagesOf` in `backend/google-vision.mjs`, exact matches first).
+  The name (Claude's, or Google's best guess) still fills in the form. A used match's picture
+  can be kept instead of the photo: it is downloaded through `/api/image` like a search result's
+  (`photoFrom: 'store'`), and the photo is kept if that fails. Without Google, or for the full
+  app, `/api/lens` searches Bing for the name as before.
 - **Server:** `backend/server.mjs` serves `lite/` from its allowlist, maps `/lite/` to
   `lite/index.html` and redirects `/lite` to `/lite/` (308).
 - **Tests:** `tests/e2e/lite.mjs` (part of `npm run test:e2e`).

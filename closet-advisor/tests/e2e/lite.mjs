@@ -31,6 +31,26 @@ const fakeVision = {
   },
 };
 const aiApp = await startAppServer({ port: 0, upstream: fixtureUpstream(), vision: fakeVision });
+// A third whose engine is a fake "Google and Claude": Google's reverse image search finds the fixture
+// store's page showing the same picture, so Rotation AI shows exact matches, like a visual search.
+const exactUpstream = fixtureUpstream();
+const fakeGoogle = {
+  engine: 'google-claude',
+  model: 'web-detection + fake',
+  identify: async () => ({
+    ok: true,
+    query: FIXTURE.lensQuery,
+    brand: null,
+    name: FIXTURE.lensQuery,
+    color: 'white',
+    kind: 'sneaker',
+    pages: [
+      { id: 'web_1', title: 'Court Classic Low Leather Sneaker, White', url: FIXTURE.productUrl, host: 'shop.fixture.alt', snippet: 'Shows the same image as your photo.', match: 'exact', imageUrl: FIXTURE.productImageUrl },
+      { id: 'web_2', title: 'Court Classic Mid', url: FIXTURE.homeUrl, host: 'shop.fixture.alt', snippet: 'Shows part of an image like your photo.', match: 'partial', imageUrl: FIXTURE.listingImageUrls[1] },
+    ],
+  }),
+};
+const exactApp = await startAppServer({ port: 0, upstream: exactUpstream, vision: fakeGoogle });
 const plain = await startServer(0);
 const browser = await chromium.launch();
 const problems = [];
@@ -98,7 +118,7 @@ async function picturesLoaded(page) {
 
 async function addByPhoto(page, { name, kind }) {
   await go(page, '/add/photo');
-  await page.locator('[data-file]').nth(1).setInputFiles({ name: 'item.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(sneakerJpeg()) });
+  await page.locator('[data-file]').last().setInputFiles({ name: 'item.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(sneakerJpeg()) });
   await page.locator('form[data-save]').waitFor({ timeout: 15000 });
   await page.fill('input[name="name"]', name);
   await page.locator('label.lite-chip', { hasText: kind }).click();
@@ -133,7 +153,7 @@ try {
 
   // Photo: field errors first, then a saved item.
   await go(page, '/add/photo');
-  await page.locator('[data-file]').nth(1).setInputFiles({ name: 'tee.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(sneakerJpeg({ upper: '#2b3f73' })) });
+  await page.locator('[data-file]').last().setInputFiles({ name: 'tee.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(sneakerJpeg({ upper: '#2b3f73' })) });
   await page.locator('form[data-save]').waitFor({ timeout: 15000 });
   await picturesLoaded(page);
   await page.click('form[data-save] [type="submit"]');
@@ -151,9 +171,11 @@ try {
 
   // A non-image file is refused with a message.
   await go(page, '/add/photo');
-  // Polled from Node: headless Chromium can pause this page's own timers and frames here.
-  await until(page, () => document.querySelectorAll('.lite-capture [data-file]').length === 2);
-  const chooser = (await page.$$('.lite-capture [data-file]'))[1];
+  // Polled from Node: headless Chromium can pause this page's own timers and frames here. Its touch
+  // emulation can also read as no touch screen for a moment, so the phone layout (camera and
+  // library pickers) or the computer one (one picker) may show: the last picker is in both.
+  await until(page, () => document.querySelectorAll('.lite-capture [data-file]').length >= 1);
+  const chooser = (await page.$$('.lite-capture [data-file]')).at(-1);
   await chooser.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not a photo') });
   await until(page, () => Boolean(document.querySelector('.lite-capture [role="alert"]')));
 
@@ -266,7 +288,7 @@ try {
   // Rotation AI: the first choice after a photo, a loading screen with steps, then the label and
   // the best match; Use this match keeps the store page; Cancel goes back with nothing sent twice.
   const { context: aiContext, page: aiPage } = await openLite(aiApp.url, '/add/photo');
-  await aiPage.locator('[data-file]').nth(1).setInputFiles({ name: 'shoe.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(sneakerJpeg()) });
+  await aiPage.locator('[data-file]').last().setInputFiles({ name: 'shoe.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(sneakerJpeg()) });
   const aiButton = aiPage.locator('[data-ai]');
   await aiButton.waitFor({ timeout: 15000 });
   assert.match(await aiButton.getAttribute('class'), /btn-primary/, 'Rotation AI is the first, primary choice');
@@ -307,6 +329,34 @@ try {
   assert.match(await aiPage.locator('.lite-facts').innerText(), /from your photo/);
   assert.ok(await aiPage.locator('.lite-facts a[target="_blank"]').count(), 'the matched store page is kept');
   await aiContext.close();
+
+  // With Google, Rotation AI is a visual search: exact matches with their pictures, nothing searched
+  // for the name, and the match's sharper picture can be kept instead of the photo.
+  const { context: exactContext, page: lens } = await openLite(exactApp.url, '/add/photo');
+  await lens.locator('[data-file]').last().setInputFiles({ name: 'shoe.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(sneakerJpeg()) });
+  await lens.locator('[data-ai]').waitFor({ timeout: 15000 });
+  assert.match(await lens.locator('#ai-sends').innerText(), /find this exact item online/);
+  assert.doesNotMatch(await lens.locator('#ai-sends').innerText(), /Bing/);
+  await lens.click('[data-ai]');
+  await lens.locator('[data-ai-step="search"]', { hasText: 'exact item' }).waitFor();
+  await lens.locator('.lite-best').waitFor({ timeout: 30000 });
+  const bestText = await lens.locator('.lite-best').innerText();
+  assert.match(bestText, /Court Classic Low Leather Sneaker/);
+  assert.match(bestText, /Same photo · shop\.fixture\.alt/);
+  assert.equal(await lens.locator('.lite-best img').getAttribute('src'), FIXTURE.productImageUrl, 'the match shows its picture');
+  assert.equal(exactUpstream.requests.filter((r) => /bing\.com/.test(r.url)).length, 0, 'nothing is searched on Bing');
+  // Only the best match's picture: the more matches are folded away and load when opened.
+  await lens.waitForFunction(() => { const img = document.querySelector('.lite-best img'); return img?.complete && img.naturalWidth > 0; }, null, { timeout: 15000 });
+  await shot(lens, 'ai-exact');
+  await lens.click('[data-use-best]');
+  assert.ok(await lens.locator('[data-picture-choice]').isVisible(), 'the picture choice appears');
+  assert.ok(await lens.locator('input[name="online-picture"]').isChecked(), 'keeping the sharper picture is the default');
+  await lens.click('form[data-save] [type="submit"]');
+  await lens.waitForFunction(() => location.hash === '#/closet');
+  await lens.locator('.tile').first().waitFor();
+  assert.equal(await lens.locator('.tile .media.is-photo').count(), 0, "the store's picture was kept, not the photo");
+  assert.equal(exactUpstream.requests.filter((r) => r.url === FIXTURE.productImageUrl).length, 1, 'the picture was downloaded once');
+  await exactContext.close();
 
   // Without the local server: search online says how to start it; photos still work.
   const { context: offline, page: still } = await openLite(plain.url, '/add/search');
@@ -388,5 +438,6 @@ try {
   await browser.close();
   await app.close();
   await aiApp.close();
+  await exactApp.close();
   plain.server.close();
 }

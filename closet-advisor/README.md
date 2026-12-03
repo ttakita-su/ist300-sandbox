@@ -62,8 +62,13 @@ you need to track the clothes you own:
 - **Two ways to add clothes:**
   - **Take a photo:** take or choose a photo, give it a name and a kind (Top, Bottoms, Dress,
     Outerwear, Shoes, Bag, Accessory, Other) and, if you like, a main color. This works anywhere,
-    without the server. With the server running, **Search online with this photo** can suggest
-    the name; the photo is only sent after you press it, and the screen says where it goes.
+    without the server. With the server running and a vision key, **Rotation AI** is the first
+    choice: with Google Cloud Vision it works like a visual search, finding the exact item from
+    the photo itself (pages showing the same image first, each with its picture), and Claude, if
+    set up, fills in the name, kind and color. Without Google it names the item and searches Bing
+    for the name. **Use this match** keeps the store page with the item, and you can keep the
+    match's sharper picture instead of your photo. The photo is only sent after you press the
+    button, and the screen says where it goes.
   - **Search online:** type what it is, or paste a link from a store. Pick a result, check the
     name and kind, and save. The store's picture is downloaded and kept with the item, along
     with a link back to the store page.

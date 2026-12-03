@@ -312,3 +312,8 @@
 @keyframes lite-shimmer { 50% { background-position: 100% 0; } }
 @keyframes lite-twinkle { 50% { transform: scale(1.22) rotate(18deg); } }
 @keyframes lite-scan { to { top: 72%; } }
+
+/* A checkbox with its sentence beside it, as one 44 px tap target. */
+.lite-check { display: flex; align-items: center; gap: var(--s2); min-height: 44px; cursor: pointer; font-size: var(--text-sm); }
+.lite-check input { flex: 0 0 auto; width: 20px; height: 20px; accent-color: var(--ink); }
+.lite-check[hidden] { display: none; }

@@ -157,10 +157,12 @@ export const webProvider = {
    * With Google, Claude or the local model the photo is named first (./api/lens/name) and `onProgress`
    * hears the name before Bing is searched for it; the search then reuses that name on the server.
    * @param {{ blob: Blob, rotate?: number, crop?: { x: number, y: number, w: number, h: number, rotate?: number } | null,
-   *   onProgress?: (step: { step: 'preparing'|'naming'|'searching', engine: string, query?: string|null }) => void }} args
+   *   onProgress?: (step: { step: 'preparing'|'naming'|'searching', engine: string, query?: string|null }) => void,
+   *   exact?: boolean }} args exact: with a Google engine, only the reverse image search's own matches
+   *   (each with `match` and `imageUrl`), no Bing search for the name (Rotation Lite)
    * @returns {Promise<{ status: 'ok'|'no_match'|'blocked'|'unavailable'|'invalid'|'not_connected', reason, engine?, query?, shopping?, results? }>}
    */
-  async searchImage({ blob, rotate = 0, crop = null, onProgress = () => {} } = {}) {
+  async searchImage({ blob, rotate = 0, crop = null, onProgress = () => {}, exact = false } = {}) {
     const { live, photoEngine } = await webProvider.status();
     if (!live) return { status: 'not_connected', reason: NOT_CONNECTED };
     const report = (step) => {
@@ -193,7 +195,8 @@ export const webProvider = {
       }
     }
     report({ step: 'searching', query, ...(matches === null ? {} : { matches }) });
-    const sent = await send('lens', jpeg, { type: 'image/jpeg', timeoutMs: TIMEOUT_MS.lens, headers });
+    const lensHeaders = exact ? { ...headers, 'x-rotation-photo-mode': 'exact' } : headers;
+    const sent = await send('lens', jpeg, { type: 'image/jpeg', timeoutMs: TIMEOUT_MS.lens, headers: lensHeaders });
     return answer(sent, ['ok', 'no_match', 'blocked', 'unavailable', 'invalid']);
   },
 

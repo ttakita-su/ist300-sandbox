@@ -6,6 +6,7 @@
 // The photo (the 768 px JPEG the app sends, already without EXIF) goes to Google only when the
 // person presses the search button, and is held in memory for this request. The key stays on this
 // computer: it is sent in the x-goog-api-key header, never in an address, and never to the browser.
+import { validateImportUrl } from '../js/server/urlsafety.js';
 import { decodeEntities } from './extract.mjs';
 import { webResults } from './bing.mjs';
 import { PHOTOS_PER_HOUR } from './claude-vision.mjs';
@@ -17,7 +18,8 @@ const HOUR_MS = 60 * 60 * 1000;
 // Room left for the Bing searches after Google answers, and the most Google gets on its own.
 const SEARCH_RESERVE_MS = 8000;
 const MAX_WAIT_MS = 20000;
-const MAX_PAGES = 10;
+// Google bills per photo, not per result, so it can list as many matches as a result list shows.
+const MAX_PAGES = 16;
 // A web entity this weak is a guess about the scene, not a name for the item.
 const MIN_ENTITY_SCORE = 0.5;
 
@@ -64,19 +66,45 @@ function queryOf(detection) {
   return entity.length >= 2 ? entity : null;
 }
 
-/** Pages showing the photo, as API WebResults (public pages only, no search engines). */
+/** The first https image address in a list of Vision's { url } entries, checked like any store link. */
+function imageOf(list) {
+  for (const entry of Array.isArray(list) ? list : []) {
+    const checked = typeof entry?.url === 'string' ? validateImportUrl(entry.url) : null;
+    if (checked?.ok && checked.url.startsWith('https://')) return checked.url;
+  }
+  return null;
+}
+
+/**
+ * Pages showing the photo, as API WebResults (public pages only, no search engines), each with
+ * `match` ('exact': the same image; 'partial': part of it) and `imageUrl`, the matching picture on
+ * that page, so a result list can show it the way a visual search does.
+ */
 function pagesOf(detection) {
-  const raw = (Array.isArray(detection?.pagesWithMatchingImages) ? detection.pagesWithMatchingImages : []).map((p) => ({
-    url: typeof p?.url === 'string' ? p.url : '',
-    title: plain(p?.pageTitle),
-    snippet: p?.fullMatchingImages?.length ? 'Shows the same image as your photo.' : 'Shows part of an image like your photo.',
-  }));
-  // webResults ranks store pages first; keep Google's order instead, which is by how well the image matches.
+  const raw = (Array.isArray(detection?.pagesWithMatchingImages) ? detection.pagesWithMatchingImages : []).map((p) => {
+    const exact = Boolean(p?.fullMatchingImages?.length);
+    return {
+      url: typeof p?.url === 'string' ? p.url : '',
+      title: plain(p?.pageTitle),
+      snippet: exact ? 'Shows the same image as your photo.' : 'Shows part of an image like your photo.',
+      match: exact ? 'exact' : 'partial',
+      imageUrl: imageOf(p?.fullMatchingImages) ?? imageOf(p?.partialMatchingImages),
+    };
+  });
+  // webResults ranks store pages first and keeps only its own fields; keep Google's order instead,
+  // which is by how well the image matches, and put the match and picture back.
   const kept = new Map(webResults(raw).map((r) => [r.url, r]));
-  return raw
-    .map((r) => kept.get(r.url))
-    .filter(Boolean)
-    .slice(0, MAX_PAGES);
+  const pages = [];
+  const seen = new Set();
+  for (const r of raw) {
+    const checked = validateImportUrl(r.url);
+    const page = checked.ok ? kept.get(checked.url) : null;
+    if (!page || seen.has(page.url)) continue;
+    seen.add(page.url);
+    pages.push({ ...page, match: r.match, imageUrl: r.imageUrl });
+  }
+  // Exact matches first, each group in Google's order.
+  return [...pages.filter((p) => p.match === 'exact'), ...pages.filter((p) => p.match !== 'exact')].slice(0, MAX_PAGES);
 }
 
 /**
