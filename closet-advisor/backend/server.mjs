@@ -16,7 +16,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { createClaudeVision, visionConfigFrom } from './claude-vision.mjs';
+import { PHOTOS_PER_HOUR, createClaudeVision, visionConfigFrom } from './claude-vision.mjs';
 import { createGoogleVision, googleVisionConfigFrom } from './google-vision.mjs';
 import { createCombinedVision } from './combined-vision.mjs';
 import { createLocalVision, localVisionConfigFrom } from './local-vision.mjs';
@@ -132,11 +132,13 @@ export function allowedHostsFor(host, port) {
 export function photoVisionFrom(env) {
   // Google first: it is the one that searches by the photo itself (reverse image search). With a
   // Claude key too, Claude names the item and Google's matching pages lead the results.
+  // ROTATION_PHOTOS_PER_HOUR raises or lowers the hourly cap on each engine (default 60).
+  const perHour = hourlyLimitFrom(env.ROTATION_PHOTOS_PER_HOUR, PHOTOS_PER_HOUR);
   const google = googleVisionConfigFrom(env);
   const claude = visionConfigFrom(env);
-  if (google && claude) return createCombinedVision(createGoogleVision(google), createClaudeVision(claude));
-  if (google) return createGoogleVision(google);
-  if (claude) return createClaudeVision(claude);
+  if (google && claude) return createCombinedVision(createGoogleVision({ ...google, perHour }), createClaudeVision({ ...claude, perHour }));
+  if (google) return createGoogleVision({ ...google, perHour });
+  if (claude) return createClaudeVision({ ...claude, perHour });
   const local = localVisionConfigFrom(env);
   return local ? createLocalVision(local) : null;
 }
@@ -148,7 +150,18 @@ export function photoVisionFrom(env) {
  */
 export function outfitGeneratorFrom(env) {
   const config = outfitsConfigFrom(env);
-  return config ? createClaudeOutfits(config) : null;
+  // ROTATION_OUTFITS_PER_HOUR raises or lowers the hourly cap (default 60).
+  return config ? createClaudeOutfits({ ...config, perHour: hourlyLimitFrom(env.ROTATION_OUTFITS_PER_HOUR, OUTFITS_PER_HOUR) }) : null;
+}
+
+/**
+ * An hourly cap from the environment: a whole number from 1 to 1000, else the default.
+ * @param {string|undefined} value
+ * @param {number} fallback
+ */
+export function hourlyLimitFrom(value, fallback) {
+  const n = Number(String(value ?? '').trim());
+  return Number.isInteger(n) && n >= 1 && n <= 1000 ? n : fallback;
 }
 
 /**

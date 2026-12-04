@@ -819,3 +819,11 @@ test('POST /api/outfits: Rotation AI outfits from a fake generator; status says 
     await plain.close();
   }
 });
+
+test('hourly caps come from ROTATION_PHOTOS_PER_HOUR and ROTATION_OUTFITS_PER_HOUR, 1 to 1000, else 60', async () => {
+  const { hourlyLimitFrom } = await import('../../backend/server.mjs');
+  assert.equal(hourlyLimitFrom(undefined, 60), 60);
+  assert.equal(hourlyLimitFrom('300', 60), 300);
+  assert.equal(hourlyLimitFrom(' 5 ', 60), 5);
+  for (const bad of ['0', '-3', '1001', '2.5', 'lots', '']) assert.equal(hourlyLimitFrom(bad, 60), 60, bad);
+});
