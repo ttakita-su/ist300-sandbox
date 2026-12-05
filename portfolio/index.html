@@ -243,6 +243,20 @@
     .scan p { margin: 0; font-size: 0.9375rem; line-height: 1.4; }
     .scan a { color: var(--indigo); font-weight: 600; }
 
+    /* The animated TV poster, playing inside the feature. */
+    .feature__poster { grid-column: 1 / -1; margin: 0; }
+    .feature__poster iframe {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 12px;
+      background: #0B0D24;
+      box-shadow: 0 22px 40px -20px rgba(0, 0, 0, 0.7);
+    }
+    .feature__poster figcaption { margin-top: 0.75rem; color: #B9BBD0; font-size: 0.9375rem; }
+    .feature__poster a { color: #fff; font-weight: 600; }
+
     @media (max-width: 860px) {
       .feature { grid-template-columns: 1fr; }
       .phones { max-width: 30rem; }
@@ -299,6 +313,10 @@
         <img src="images/lite-add.jpg" width="554" height="1200" alt="Rotation Lite's Add clothes screen with two choices: Take a photo, and Search online.">
         <img src="images/lite-item.jpg" width="554" height="1200" alt="An item page in Rotation Lite: an olive field jacket with its kind, color, the date it was added, and the outfit it's in.">
         <figcaption>An outfit, the two ways to add clothes, and an item's page.</figcaption>
+      </figure>
+      <figure class="feature__poster">
+        <iframe src="poster/" title="Rotation Lite's animated poster: the app adds a sneaker from a photo with Rotation AI, then suggests outfits" loading="lazy"></iframe>
+        <figcaption>My poster for the IST 300 poster session, made to play on a TV. The phone loops through the app: a photo goes to Rotation AI, the sneaker lands in the closet, and Claude Haiku suggests outfits. <a href="poster/">Open the poster by itself</a>.</figcaption>
       </figure>
     </article>
 

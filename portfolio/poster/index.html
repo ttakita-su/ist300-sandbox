@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rotation Lite TV poster</title>
+  <meta name="description" content="Tomoyoshi Takita's animated poster for Rotation Lite, made for a TV: the app adds a sneaker from a photo with Rotation AI, then suggests outfits.">
+  <link rel="icon" href="../../closet-advisor/lite/icons/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&amp;display=swap">
+  <style>
+    /* The poster is drawn at 1920 x 1080 and scaled to fit the window (see the script below). */
+    html, body { height: 100%; }
+    body { margin: 0; overflow: hidden; background: #0b0d24; color: #fff; font-family: 'Archivo', system-ui, sans-serif; }
+    a { color: inherit; }
+    :focus-visible { outline: 4px solid #ff7a33; outline-offset: 4px; border-radius: 4px; }
+
+    .back {
+      position: fixed; left: 16px; top: -100px; z-index: 2;
+      padding: 0.6rem 1rem; border-radius: 8px; background: #fff; color: #1c2042; font-weight: 700; text-decoration: none;
+    }
+    .back:focus { top: 16px; }
+    .is-embedded .back { display: none; }
+
+    .poster {
+      position: absolute; left: 50%; top: 50%;
+      width: 1920px; height: 1080px;
+      display: grid; grid-template-columns: 900px minmax(0, 1fr);
+      background: #1c2042; overflow: hidden;
+      transform: translate(-50%, -50%) scale(var(--s, 1));
+    }
+
+    /* Left half: the phone and the live demo caption. */
+    .demo { position: relative; }
+    .phone {
+      position: absolute; left: 100px; top: 84px; width: 410px; height: 888px;
+      border: 12px solid #0b0d24; border-radius: 58px; overflow: hidden; background: #f1f2ee;
+      box-shadow: 0 50px 100px -30px rgba(0,0,0,.7), 0 0 0 2px #3a3f72;
+    }
+    .phone img { width: 410px; height: 888px; object-fit: cover; object-position: top; }
+    .caption {
+      position: absolute; left: 572px; top: 380px; width: 300px; box-sizing: border-box;
+      padding: 22px 24px 20px; border-radius: 22px; background: #fff; color: #1c2042;
+      box-shadow: 0 24px 50px -20px rgba(0,0,0,.6);
+    }
+    .caption__tag { display: block; margin-bottom: 10px; font-size: 15px; font-weight: 800; letter-spacing: 0.1em; color: #c2410c; }
+    .caption__steps { position: relative; height: 112px; }
+    .caption__steps p { margin: 0; font-size: 25px; line-height: 1.25; font-weight: 700; }
+    .track { height: 6px; border-radius: 3px; background: #e7e8f0; overflow: hidden; }
+    .bar { height: 6px; width: 0; background: #e8590c; }
+
+    /* Right half: the pitch and the QR code. */
+    .pitch { padding: 88px 96px 64px 32px; display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+    .brand { display: flex; align-items: center; gap: 22px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 10px; padding: 9px 20px; border-radius: 999px;
+      background: #3a2f8f; font-size: 21px; font-weight: 700; letter-spacing: 0.06em;
+    }
+    h1 { margin: 0; font-size: 104px; line-height: 0.95; font-weight: 900; font-stretch: 105%; letter-spacing: -0.02em; }
+    h1 span { color: #ff7a33; }
+    .lede { margin: 0; max-width: 840px; font-size: 34px; line-height: 1.25; font-weight: 500; color: #dfe2f2; }
+    .steps { margin: 16px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 18px; }
+    .steps li { display: flex; align-items: center; gap: 20px; font-size: 28px; line-height: 1.25; }
+    .steps b {
+      display: grid; place-items: center; flex: 0 0 auto; width: 52px; height: 52px; border-radius: 50%;
+      background: #e8590c; font-size: 26px; font-weight: 900;
+    }
+    .steps strong { font-weight: 800; }
+    .steps span span { color: #c9cde6; }
+    .scan { margin-top: auto; display: flex; align-items: center; gap: 36px; }
+    .qr { flex: 0 0 auto; display: block; padding: 14px; border-radius: 26px; background: #fff; border: 4px solid #ff7a33; }
+    .qr img { display: block; width: 196px; height: 196px; }
+    .scan__text { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .scan__text strong { font-size: 60px; line-height: 0.95; font-weight: 900; font-stretch: 115%; }
+    .scan__lead { font-size: 24px; line-height: 1.3; color: #dfe2f2; }
+    .scan__by { margin-top: 6px; font-size: 22px; font-weight: 700; }
+    .scan__credit { font-size: 15px; color: #aab0d6; }
+
+    /* Seven frames, three seconds each, on a 21-second loop. */
+    @keyframes rl-frame { 0% { opacity: 0; transform: translateY(14px); } 2.5% { opacity: 1; transform: none; } 14% { opacity: 1; transform: none; } 16.5% { opacity: 0; } 100% { opacity: 0; } }
+    @keyframes rl-bar { from { width: 0; } to { width: 100%; } }
+    @keyframes rl-spin { to { transform: rotate(360deg); } }
+    @keyframes rl-pulse { 0% { box-shadow: 0 0 0 0 rgba(255,122,51,.65); } 70% { box-shadow: 0 0 0 30px rgba(255,122,51,0); } 100% { box-shadow: 0 0 0 0 rgba(255,122,51,0); } }
+    .rl-f { position: absolute; inset: 0; opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .rl-f { animation: rl-frame 21s ease-in-out infinite both; }
+      .bar { animation: rl-bar 3s linear infinite; }
+      .rl-spin { animation: rl-spin 14s linear infinite; transform-origin: 256px 256px; transform-box: view-box; }
+      .qr { animation: rl-pulse 2.4s ease-out infinite; }
+    }
+    @media (prefers-reduced-motion: reduce) { .rl-f0 { opacity: 1; } .bar { width: 100%; } }
+  </style>
+</head>
+<body>
+  <a class="back" href="../#rotation-lite">Back to my projects</a>
+
+  <main class="poster">
+    <section class="demo" aria-label="Rotation Lite in action">
+      <div class="phone">
+        <img class="rl-f rl-f0" src="frames/1-add.jpg" alt="Add clothes: Take a photo, marked Rotation AI" style="animation-delay: 0s">
+        <img class="rl-f" src="frames/2-photo.jpg" alt="Take a photo, with Rotation AI ready" style="animation-delay: 3s">
+        <img class="rl-f" src="frames/3-ai-choice.jpg" alt="A sneaker photo with the Label it with Rotation AI button" style="animation-delay: 6s">
+        <img class="rl-f" src="frames/4-loading.jpg" alt="Rotation AI finding the item, step by step" style="animation-delay: 9s">
+        <img class="rl-f" src="frames/5-best.jpg" alt="Rotation AI's label and the best match from a store" style="animation-delay: 12s">
+        <img class="rl-f" src="frames/6-closet.jpg" alt="The new sneaker saved in My closet" style="animation-delay: 15s">
+        <img class="rl-f" src="frames/7-outfits.jpg" alt="Rotation AI outfits from Claude Haiku" style="animation-delay: 18s">
+      </div>
+
+      <div class="caption">
+        <span class="caption__tag">LIVE DEMO</span>
+        <div class="caption__steps">
+          <p class="rl-f rl-f0" style="animation-delay: 0s">Tap Add clothes. Rotation AI comes first.</p>
+          <p class="rl-f" style="animation-delay: 3s">Take a photo of something you own.</p>
+          <p class="rl-f" style="animation-delay: 6s">One tap sends it to Rotation AI.</p>
+          <p class="rl-f" style="animation-delay: 9s">It labels the item and searches stores.</p>
+          <p class="rl-f" style="animation-delay: 12s">The label and best match fill in the details.</p>
+          <p class="rl-f" style="animation-delay: 15s">Saved to your closet, on your phone.</p>
+          <p class="rl-f" style="animation-delay: 18s">Claude Haiku styles outfits from your closet.</p>
+        </div>
+        <div class="track"><div class="bar"></div></div>
+      </div>
+    </section>
+
+    <section class="pitch">
+      <div class="brand">
+        <svg viewBox="0 0 512 512" width="96" height="96" role="img" aria-label="Rotation Lite logo: a white hanger inside a turning orange arrow">
+          <rect width="512" height="512" rx="112" fill="#262b57"></rect>
+          <g class="rl-spin">
+            <path d="M399.8 281.4 A146 146 0 1 1 329.0 129.6" fill="none" stroke="#e8590c" stroke-width="30" stroke-linecap="round"></path>
+            <path d="M366.8 151.4 L302.5 152.5 L335.6 95.1 Z" fill="#e8590c" stroke="#e8590c" stroke-width="6" stroke-linejoin="round"></path>
+          </g>
+          <path d="M256 225.5 L143.5 323 H368.5 Z" fill="none" stroke="#ffffff" stroke-width="27.5" stroke-linejoin="round"></path>
+          <path d="M256 225.5 V208 A32.5 32.5 0 1 0 223.5 175.5" fill="none" stroke="#ffffff" stroke-width="27.5" stroke-linecap="round"></path>
+        </svg>
+        <span class="badge">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#ffb27a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"></path><path d="M19 3v4M17 5h4"></path></svg>
+          POWERED BY ROTATION AI
+        </span>
+      </div>
+      <h1>Rotation <span>Lite</span></h1>
+      <p class="lede">Snap your clothes. Rotation AI finds them, fills in the details and styles your outfits.</p>
+
+      <ol class="steps">
+        <li><b>1</b><span><strong>Snap it.</strong> <span>Rotation AI finds it online from one photo.</span></span></li>
+        <li><b>2</b><span><strong>Keep your closet.</strong> <span>Private, on your phone. No account.</span></span></li>
+        <li><b>3</b><span><strong>Get outfits.</strong> <span>Claude Haiku pairs pieces by kind and color.</span></span></li>
+      </ol>
+
+      <div class="scan">
+        <a class="qr" href="https://rotation-415896024504.us-east1.run.app/lite/" target="_top" aria-label="Open Rotation Lite">
+          <img src="../images/rotation-lite-qr.svg" width="196" height="196" alt="QR code that opens Rotation Lite">
+        </a>
+        <div class="scan__text">
+          <strong>Scan to try it</strong>
+          <span class="scan__lead">Opens on your phone, with a Demo fit ready to explore.</span>
+          <span class="scan__by">Tomoyoshi Takita · IST 300 · Syracuse University</span>
+          <span class="scan__credit">Sneaker photo in the demo: Pangalau, CC BY-SA 4.0, via Wikimedia Commons</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // Scale the 1920 x 1080 poster to fit the window or the frame it's embedded in.
+    if (window.self !== window.top) document.documentElement.classList.add('is-embedded');
+    function fit() {
+      var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+      document.documentElement.style.setProperty('--s', String(s));
+    }
+    window.addEventListener('resize', fit);
+    fit();
+  </script>
+</body>
+</html>
