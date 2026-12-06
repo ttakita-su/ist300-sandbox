@@ -6,7 +6,7 @@
 import { html, raw, render as paint, safeUrl } from '../../../js/lib/html.js';
 import { icon } from '../../../js/lib/icons.js';
 import { toast, toastError, withBusy } from '../../../js/lib/ui.js';
-import { asStoreLink, checkItem, formFromDraft, formFromLabel, linkFromDraft } from '../model.js';
+import { asStoreLink, checkItem, formFromDraft, formFromLabel, linkFromDraft, linkProblem } from '../model.js';
 import { addItem } from '../store.js';
 import { downloadStoreImage, draftFromWeb, photoUrl, preparePhoto, searchCopy, web } from '../media.js';
 import { clearErrors, itemFields, readItemFields, showErrors, storeLink } from '../views.js';
@@ -82,7 +82,7 @@ export async function renderChoice(ctx) {
           <a class="lite-way" href="#/add/photo" data-photo-way>
             <span class="lite-way-icon">${icon('camera')}</span>
             <span class="lite-way-text"><strong>Take a photo <span class="lite-ai-badge" data-ai-badge hidden>${icon('sparkle')}Rotation AI</span></strong>
-              <span data-photo-text>Snap it, give it a name, done. Your photo stays in this browser unless you choose to search online with it.</span></span>
+              <span data-photo-text>Snap it, give it a name, done. Your photo stays in this browser.</span></span>
             ${icon('chevron-right')}
           </a>
         </li>
@@ -99,12 +99,13 @@ export async function renderChoice(ctx) {
   const { live, photoEngine } = await web.status();
   if (!ctx.live()) return;
   if (live && PHOTO_SENDS[photoEngine]) {
-    // Rotation AI is the headline way to add: say what it does, on the card itself.
+    // Rotation AI is the headline way to add: say what it does, on the card itself. Only here can
+    // the photo leave the browser, so only here does the card say when it would.
     ctx.main.querySelector('[data-photo-way]').classList.add('is-ai');
     ctx.main.querySelector('[data-ai-badge]').hidden = false;
-    ctx.main.querySelector('[data-photo-text]').textContent = EXACT_ENGINES.has(photoEngine)
-      ? 'Snap it, and Rotation AI finds the exact item online and fills in the details. You check everything before it’s saved.'
-      : 'Snap it, and Rotation AI names it and fills in the details. You check everything before it’s saved.';
+    ctx.main.querySelector('[data-photo-text]').textContent = `${EXACT_ENGINES.has(photoEngine)
+      ? 'Snap it, and Rotation AI finds the exact item online and fills in the details.'
+      : 'Snap it, and Rotation AI names it and fills in the details.'} You check everything before it’s saved. Your photo stays in this browser unless you choose Rotation AI.`;
   }
   if (live) return;
   const note = ctx.main.querySelector('[data-search-note]');
@@ -188,8 +189,9 @@ export async function renderPhoto(ctx) {
     }
   };
 
-  // Rotation AI's answer for this photo: { label, rows } once it has run, { failed: true } when it
-  // couldn't; null before. A new photo clears it. aiTurn drops answers the person cancelled.
+  // Rotation AI's answer for this photo: { label, rows } once it has run, { label, rows: [],
+  // searchFailed: true } when it labeled the photo but the store search failed, { failed: true }
+  // when it couldn't label it; null before. A new photo clears it. aiTurn drops answers the person cancelled.
   let ai = null;
   let aiTurn = 0;
   let manual = false; // the person chose to name it themselves instead
@@ -335,6 +337,16 @@ export async function renderPhoto(ctx) {
         <button type="button" class="btn btn-secondary" data-ai>${icon('refresh')}Try again</button>
       </section>`;
     }
+    if (ai.searchFailed) {
+      // It named the item, then the store search after it failed: the label is still good.
+      return html`<section class="panel lite-ai stack stack-sm" aria-labelledby="ai-heading">
+        <h2 id="ai-heading">${icon('sparkle')}Rotation AI's label</h2>
+        <p class="lite-ai-label">${ai.label}</p>
+        <p class="small muted">The label is filled in below. Change anything that's wrong.</p>
+        ${failure("Labeled it, but couldn't search stores just now", 'Try again to look for the best match online, or check the details below and save.')}
+        <button type="button" class="btn btn-secondary" data-ai>${icon('refresh')}Try again</button>
+      </section>`;
+    }
     const title = best ? (best.listing?.title ?? best.result?.title ?? '') : '';
     const meta = best ? rowMeta(best) : '';
     const bestImage = best ? rowImage(best) : null;
@@ -417,8 +429,19 @@ export async function renderPhoto(ctx) {
     if (!ctx.live() || mine !== aiTurn) return;
     if (res.status !== 'ok' && res.status !== 'no_match') {
       console.warn('Rotation AI:', res.reason);
-      ai = { failed: true };
-      return nameStep(keep);
+      link = null;
+      matchPicture = null;
+      if (!label) {
+        ai = { failed: true };
+        return nameStep(keep);
+      }
+      // The photo engine named the item (the label came with the progress report), but the store
+      // search after it failed. Keep the label; Try again reuses it on the server and searches again.
+      ai = { label, rows: [], searchFailed: true };
+      const fromLabel = formFromLabel(label);
+      await nameStep({ name: keep.name || fromLabel.name, kind: keep.kind || fromLabel.kind, color: keep.color || fromLabel.color });
+      if (ctx.live() && mine === aiTurn) announce(ctx, `Rotation AI labeled it ${label}, but couldn't search stores just now.`);
+      return;
     }
     go('best', res.query);
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -433,8 +456,8 @@ export async function renderPhoto(ctx) {
     const topDraft = top ? draftFromWeb({ ...(top.listing ? { listing: top.listing } : { result: top.result }), query: ai.label, via: 'photo', now: Date.now() }) : null;
     const kind = fromLabel.kind ?? (topDraft ? formFromDraft(topDraft).kind : null);
     // The person's own typing wins over the label.
-    nameStep({ name: keep.name || fromLabel.name, kind: keep.kind || kind, color: keep.color || fromLabel.color });
-    announce(ctx, ai.rows.length ? `Rotation AI labeled it ${ai.label}. Best match found.` : `Rotation AI labeled it ${ai.label}.`);
+    await nameStep({ name: keep.name || fromLabel.name, kind: keep.kind || kind, color: keep.color || fromLabel.color });
+    if (ctx.live() && mine === aiTurn) announce(ctx, ai.rows.length ? `Rotation AI labeled it ${ai.label}. Best match found.` : `Rotation AI labeled it ${ai.label}.`);
   };
 
   pickStep();
@@ -629,6 +652,14 @@ export async function renderSearch(ctx) {
         input.focus();
         return;
       }
+      // A link that is broken or can never be a store's is explained here, not sent as search words.
+      const problem = linkProblem(query);
+      if (problem) {
+        turn += 1;
+        showFailure(problem.title, problem.reason);
+        announce(ctx, problem.title);
+        return;
+      }
       const mine = ++turn;
       withBusy(form.querySelector('[type="submit"]'), async () => {
         paint(box, html`<p class="muted">Searching…</p>`);
@@ -642,13 +673,13 @@ export async function renderSearch(ctx) {
             lastQuery = '';
             return confirmStep(draftFromWeb({ page: res.page, via: 'page', now: Date.now() }), null);
           }
-          // The server's own reasons talk about its setup; Lite says what to do instead.
-          if (res.status !== 'invalid_url') console.warn('Store link:', res.reason);
+          // A bad link or a page that isn't one product: the server says why. Its other reasons
+          // talk about its setup; Lite says what to do instead.
+          const explained = (res.status === 'invalid_url' || res.status === 'not_product') && res.reason;
+          if (!explained) console.warn('Store link:', res.reason);
           showFailure(
             "That link didn't work",
-            res.status === 'invalid_url' && res.reason
-              ? res.reason
-              : "Rotation Lite couldn't read this store's page. Try typing the item's name instead, or add it with a photo.",
+            explained ? res.reason : "Rotation Lite couldn't read this store's page. Try typing the item's name instead, or add it with a photo.",
           );
           return;
         }

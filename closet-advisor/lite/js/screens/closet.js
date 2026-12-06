@@ -22,7 +22,7 @@ export async function render(ctx) {
   const notSavedNote = !saved
     ? html`<div class="notice notice-warn" role="note">${icon('warning')}<div class="stack stack-xs">
         <strong>This browser isn't keeping your closet</strong>
-        <span>What you add stays only until you close this tab.</span>
+        <span>What you add is gone when you close or reload this page.</span>
       </div></div>`
     : items.some((i) => !isExample(i)) && kept === false
       ? html`<div class="notice notice-info" role="note">${icon('info')}<div class="stack stack-xs">
@@ -45,7 +45,7 @@ export async function render(ctx) {
             <a class="btn btn-secondary" href="#/add/search">${icon('search')}Search online</a>
           </div>
         </section>
-        ${dataBox(false)}`,
+        ${dataBox(false, saved)}`,
     );
     wireData(ctx);
     return;
@@ -80,7 +80,7 @@ export async function render(ctx) {
       <div class="tile-grid" data-grid>
         ${items.map((item) => html`<div data-tile-kind="${item.kind}">${itemTile(item)}</div>`)}
       </div>
-      ${dataBox(true)}`,
+      ${dataBox(true, saved)}`,
   );
 
   const status = ctx.main.querySelector('[data-filter-status]');
@@ -122,10 +122,13 @@ export async function render(ctx) {
   wireData(ctx);
 }
 
-function dataBox(hasItems) {
+/** The "Your data" box. `saved` is false when the browser isn't keeping the closet at all. */
+function dataBox(hasItems, saved) {
   return html`<section class="panel lite-data" aria-labelledby="data-heading">
     <h2 id="data-heading">Your data</h2>
-    <p class="small muted">Your closet is saved in this browser only, on this device, and isn't uploaded anywhere. Download a copy saves a file of your items, photos and outfits to keep; Rotation Lite can't load that file back yet, so clearing this browser's data still deletes your closet.</p>
+    <p class="small muted">${saved
+      ? "Your closet is saved in this browser only, on this device, and isn't uploaded anywhere. Download a copy saves a file of your items, photos and outfits to keep; Rotation Lite can't load that file back yet, so clearing this browser's data still deletes your closet."
+      : "This browser isn't saving your closet, and nothing is uploaded anywhere, so what you add is gone when you close or reload this page. Download a copy saves a file of your items, photos and outfits to keep; Rotation Lite can't load that file back yet."}</p>
     ${hasItems
       ? html`<div class="button-row">
           <button type="button" class="btn btn-secondary" data-export>${icon('download')}Download a copy</button>

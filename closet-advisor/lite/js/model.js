@@ -176,6 +176,39 @@ export function asStoreLink(text) {
   }
 }
 
+// Text that starts like a web address: a scheme with "://", http(s) with a missing piece
+// ("https//", "http:"), or a scheme that can't be a store page ("javascript:").
+const LINK_LIKE = /^(?:[a-z][a-z0-9+.-]*:\/\/|https?(?::|\/\/)|(?:javascript|data|file|ftp|mailto|blob|about|vbscript):)/i;
+// Top-level names reserved by the internet's standards (RFC 2606, RFC 6761): no store is ever at one.
+const RESERVED_TLDS = ['test', 'example', 'invalid', 'localhost'];
+
+/**
+ * Why typed text that looks like a link can't be looked up: a broken or unusable link
+ * ("https//nike.com", "http://", "javascript:alert(1)", "https://localhost/shirt"), or an address
+ * under a reserved name (.test, .example, .invalid, .localhost). null for a usable store link and
+ * for ordinary search words, so they go on as before.
+ * @param {string|null|undefined} text what the person typed
+ * @returns {{ title: string, reason: string } | null}
+ */
+export function linkProblem(text) {
+  const value = String(text ?? '').trim();
+  if (!value || /\s/.test(value)) return null;
+  const url = asStoreLink(value);
+  if (url) {
+    const tld = new URL(url).hostname.replace(/\.$/, '').split('.').pop().toLowerCase();
+    if (!RESERVED_TLDS.includes(tld)) return null;
+    return {
+      title: "That isn't a store's address",
+      reason: `Web addresses ending in .${tld} are reserved and never lead to a store. Copy the link from the store's own product page.`,
+    };
+  }
+  if (!LINK_LIKE.test(value)) return null;
+  return {
+    title: "That isn't a full store link",
+    reason: "Copy the product page's whole address, starting with https://, or type the item's name to search for it.",
+  };
+}
+
 /**
  * What the save form starts with after Rotation AI labels a photo, e.g. "white and navy leather
  * court sneakers" -> name "White and navy leather court sneakers", kind shoes, color white.

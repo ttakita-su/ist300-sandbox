@@ -11,6 +11,7 @@ import {
   kindLabel,
   kindOne,
   linkFromDraft,
+  linkProblem,
   newId,
   withoutItem,
 } from '../../lite/js/model.js';
@@ -75,6 +76,25 @@ test('asStoreLink tells a pasted store address from search words', () => {
   assert.equal(asStoreLink('nike.com'), null, 'a bare domain is treated as words');
   assert.equal(asStoreLink('javascript:alert(1)'), null);
   assert.equal(asStoreLink(''), null);
+});
+
+// L12 and L14 (edge cases): a broken link is explained instead of being searched as words, and an
+// address under a reserved name is never looked up; ordinary words and real store links go on.
+test('linkProblem explains broken links and reserved names, and lets words and store links through', () => {
+  for (const broken of ['https//nike.com', 'http://', 'javascript:alert(1)', 'https://localhost/shirt', 'http:nike.com', 'ftp://shop.example.com/tee']) {
+    const problem = linkProblem(broken);
+    assert.equal(problem?.title, "That isn't a full store link", broken);
+    assert.match(problem.reason, /starting with https:\/\//, broken);
+  }
+  for (const [reserved, tld] of [['https://not-a-store.invalid/shirt', 'invalid'], ['shop.test/products/tee', 'test'], ['https://shop.example/p/1', 'example'], ['https://app.localhost/x', 'localhost']]) {
+    const problem = linkProblem(reserved);
+    assert.equal(problem?.title, "That isn't a store's address", reserved);
+    assert.match(problem.reason, new RegExp(`\\.${tld} are reserved`), reserved);
+    assert.doesNotMatch(problem.reason, /this device|local network/, 'not described as a local network');
+  }
+  for (const fine of ["levi's 501 jeans", 'nike.com', 'Re:Zero', 't-shirt', 'C++', 'https://shop.example.com/p/1', 'shop.fixture.alt/p/court-classic-white', '', '   ', null]) {
+    assert.equal(linkProblem(fine), null, String(fine));
+  }
 });
 
 test('drafts from a store listing become form values and a kept link', () => {
