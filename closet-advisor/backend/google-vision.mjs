@@ -110,7 +110,7 @@ function pagesOf(detection) {
 /**
  * Reverse image search with Google Cloud Vision.
  * @param {{ apiKey: string, now?: () => number, fetchImpl?: typeof fetch, perHour?: number }} options fetchImpl: tests pass a fake
- * @returns {{ engine: 'google', model: string,
+ * @returns {{ engine: 'google', model: string, perHour: number,
  *   identify(bytes: Uint8Array, mime: string, opts?: { deadline?: number }): Promise<
  *     { ok: true, query: string, brand: null, name: string, color: null, kind: 'other', pages: object[] }
  *     | { ok: false, status: 'no_match' | 'unavailable', code: string }> }}
@@ -150,5 +150,5 @@ export function createGoogleVision({ apiKey, now = Date.now, fetchImpl = fetch, 
     return { ok: true, query: query.slice(0, 200), brand: null, name: query.slice(0, 200), color: null, kind: 'other', pages: pagesOf(answer.webDetection) };
   }
 
-  return { engine: 'google', model: 'web-detection', identify };
+  return { engine: 'google', model: 'web-detection', perHour, identify };
 }

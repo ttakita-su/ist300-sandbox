@@ -361,6 +361,7 @@ test('serves only the app: allowlisted files with their types, everything else 4
     '/package-lock.json',
     '/ARCHITECTURE.md',
     '/.env.example',
+    '/docs/production.env.example',
     '/.git/config',
     '/node_modules/playwright/package.json',
     '/tests/helpers.mjs',
@@ -787,6 +788,7 @@ test('POST /api/outfits: Rotation AI outfits from a fake generator; status says 
   const outfits = {
     engine: 'claude',
     model: 'fake',
+    perHour: 7, // ROTATION_OUTFITS_PER_HOUR=7, not the default 60
     suggest: async (items, opts) => {
       calls.push({ items, opts });
       return { ok: true, outfits: [{ name: 'Weekend', itemIds: ['a', 'b'], why: 'Navy and white always work.' }] };
@@ -807,7 +809,8 @@ test('POST /api/outfits: Rotation AI outfits from a fake generator; status says 
     const limited = (await post(server.port, { items })).json;
     assert.equal(limited.status, 'unavailable');
     assert.match(limited.reason, SENTENCE);
-    assert.match(limited.reason, /60 times/);
+    assert.match(limited.reason, /7 times in the last hour/, 'the configured cap, not the default');
+    assert.doesNotMatch(limited.reason, /\b60\b/);
   } finally {
     await server.close();
   }

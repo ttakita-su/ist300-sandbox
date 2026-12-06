@@ -2,10 +2,11 @@
 // Bing Shopping and the web for that name. Bing's own photo upload now asks for browser
 // verification (bing.mjs), so this is the photo search whenever ANTHROPIC_API_KEY is set.
 //
-// The key is read from the environment (npm start loads closet-advisor/.env) and is only ever sent
-// to Anthropic by the SDK: never to the browser, never into an answer, never into a log line. The
-// photo is the 768 px JPEG the app sends, held in memory for this request only. The SDK is
-// imported the first time a photo is searched, so the rest of the server runs without npm install.
+// The key is read from the environment (npm start loads closet-advisor/.env and the .env at the
+// repo root) and is only ever sent to Anthropic by the SDK: never to the browser, never into an
+// answer, never into a log line. The photo is the 768 px JPEG the app sends, held in memory for
+// this request only. The SDK is imported the first time a photo is searched, so the rest of the
+// server runs without npm install.
 import { cleanQuery } from './bing.mjs';
 
 /** The model used unless ANTHROPIC_PHOTO_MODEL names another. */
@@ -87,7 +88,7 @@ export function namedFrom(answer) {
  * Photo identification with Claude.
  * @param {{ apiKey: string, model?: string, now?: () => number, loadSdk?: () => Promise<any>,
  *   perHour?: number }} options loadSdk: tests pass a fake SDK module; the server imports the real one
- * @returns {{ engine: 'claude', model: string, identify(bytes: Uint8Array, mime: string, opts?: { deadline?: number }): Promise<
+ * @returns {{ engine: 'claude', model: string, perHour: number, identify(bytes: Uint8Array, mime: string, opts?: { deadline?: number }): Promise<
  *   { ok: true, query: string, brand: string|null, name: string|null, color: string|null, kind: string }
  *   | { ok: false, status: 'no_match' | 'unavailable', code: string }> }}
  */
@@ -175,5 +176,5 @@ export function createClaudeVision({ apiKey, model = PHOTO_MODEL, now = Date.now
     return namedFrom(answer);
   }
 
-  return { engine: 'claude', model, identify };
+  return { engine: 'claude', model, perHour, identify };
 }

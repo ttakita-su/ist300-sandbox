@@ -1,6 +1,7 @@
 # Rotation's server (backend/server.mjs) for Google Cloud Run. It serves the app and Rotation Lite
 # (/lite/) with live lookups and photo search. Keys come from Secret Manager as environment
-# variables; .env never goes into the image (.dockerignore, .gcloudignore).
+# variables; .env never goes into the image (.dockerignore, .gcloudignore). The build context is
+# this folder, so the .env at the repo root (the one npm start also reads) is outside it too.
 FROM node:24-slim
 
 WORKDIR /app

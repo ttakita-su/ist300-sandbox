@@ -1,21 +1,25 @@
 // The local server for live mode (`npm start`): it serves the app from an allowlist of its own
 // files and answers /api (backend/routes.mjs), which looks up real product pages and searches Bing.
-// It binds to 127.0.0.1 unless HOST says otherwise. GitHub Pages, `npm run serve` and any other
-// static server keep working in demo mode: they serve api/status.json, which says { "live": false }.
-// Photo search uses Claude when ANTHROPIC_API_KEY is set, else a free vision model in Ollama on
-// this computer when OLLAMA_PHOTO_MODEL is set (both in the environment or closet-advisor/.env,
-// which npm start reads; the environment wins), and Bing visual search otherwise.
+// It binds to 127.0.0.1 unless HOST says otherwise (an empty HOST is 127.0.0.1 too). GitHub Pages,
+// `npm run serve` and any other static server keep working in demo mode: they serve
+// api/status.json, which says { "live": false }.
+// Settings come from the environment, then closet-advisor/.env, then the .env at the repo root
+// (the one `cp .env.example .env` makes there): see loadEnvFiles. Photo search uses Google Cloud
+// Vision when GOOGLE_VISION_API_KEY is set (with Claude too when ANTHROPIC_API_KEY is set), else
+// Claude when ANTHROPIC_API_KEY is set, else a free vision model in Ollama on this computer when
+// OLLAMA_PHOTO_MODEL is set, and Bing visual search otherwise. ANTHROPIC_API_KEY also turns on
+// Rotation AI outfits.
 //
 // Usage: npm start [-- --port 8131] [-- --host 192.168.1.20]   (or PORT / HOST in the environment)
 // Without a port, npm start uses 8130, or the first free port from 8131 to 8139 when 8130 is busy.
 // A port that was asked for is used or nothing is: a busy one stops with a one-line message.
 import http from 'node:http';
 import os from 'node:os';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
+import { parseArgs, parseEnv } from 'node:util';
 import { PHOTOS_PER_HOUR, createClaudeVision, visionConfigFrom } from './claude-vision.mjs';
 import { createGoogleVision, googleVisionConfigFrom } from './google-vision.mjs';
 import { createCombinedVision } from './combined-vision.mjs';
@@ -41,8 +45,66 @@ export function portBusyMessage(port, fallbacks = 0) {
   return `${what} Pick another port: PORT=${other} npm start, or npm start -- --port ${other}.`;
 }
 
+/**
+ * Where npm start listens, from --port and --host, else PORT and HOST (the command line wins).
+ * A blank host means 127.0.0.1, never every interface. A blank port means DEFAULT_PORT, with the
+ * next PORT_FALLBACKS ports tried when it is busy; a port that was asked for gets no fallback.
+ * @param {{ port?: string|boolean, host?: string|boolean }} args from parseArgs (`--port` with no
+ *   value comes as true and counts as blank)
+ * @param {Record<string, string|undefined>} env process.env, or a test's own object
+ * @returns {{ port: number, host: string, portFallbacks: number }}
+ * @throws {Error} when the port isn't a whole number from 1 to 65535
+ */
+export function listenAddressFrom(args, env) {
+  const text = (value) => (typeof value === 'string' ? value.trim() : '');
+  const host = text(args.host ?? env.HOST) || '127.0.0.1';
+  const port = text(args.port ?? env.PORT);
+  if (!port) return { port: DEFAULT_PORT, host, portFallbacks: PORT_FALLBACKS };
+  const n = Number(port);
+  if (!/^\d+$/.test(port) || n < 1 || n > 65535) throw new Error(`The port must be a whole number from 1 to 65535, not ${port}.`);
+  return { port: n, host, portFallbacks: 0 };
+}
+
 /** The closet-advisor folder. */
 export const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+/** The repository's root folder, closet-advisor's parent. */
+export const REPO_ROOT = resolve(ROOT, '..');
+/**
+ * The .env files npm start reads, first one winning: closet-advisor/.env, then the .env at the
+ * repo root (the one `cp .env.example .env` makes there).
+ */
+export const ENV_FILES = [join(ROOT, '.env'), join(REPO_ROOT, '.env')];
+
+/**
+ * Puts the settings from .env files into `env` without replacing anything already there: a
+ * variable in the real environment wins, even an empty one (`ANTHROPIC_API_KEY= npm start` turns
+ * Claude off). Between the files, the first one that gives a variable a value wins; an empty line
+ * such as `ANTHROPIC_API_KEY=` straight from .env.example leaves it to the next file. Within one
+ * file the last line for a variable counts. A missing file is skipped quietly; one that can't be
+ * read is named and skipped.
+ * @param {string[]} files paths, first one winning (npm start passes ENV_FILES)
+ * @param {{ env?: Record<string, string|undefined>, warn?: (message: string) => void }} [options]
+ *   env: process.env, or a test's own object; warn: where a skipped file is reported
+ * @returns {string[]} the files that were read
+ */
+export function loadEnvFiles(files, { env = process.env, warn = (message) => console.error(message) } = {}) {
+  const values = new Map();
+  const read = [];
+  for (const file of files) {
+    if (!existsSync(file)) continue;
+    let parsed;
+    try {
+      parsed = parseEnv(readFileSync(file, 'utf8'));
+    } catch (error) {
+      warn(`${file} couldn't be read, so it was skipped: ${error?.message ?? error}`);
+      continue;
+    }
+    read.push(file);
+    for (const [key, value] of Object.entries(parsed)) if (!values.get(key)) values.set(key, value);
+  }
+  for (const [key, value] of values) if (env[key] === undefined) env[key] = value;
+  return read;
+}
 
 // Same map as tests/serve.mjs.
 const TYPES = {
@@ -124,10 +186,13 @@ export function allowedHostsFor(host, port) {
 }
 
 /**
- * Who names the item in a photo: Claude when ANTHROPIC_API_KEY is set, else the local model in
- * Ollama when OLLAMA_PHOTO_MODEL is set, else null (Bing visual search).
+ * Who looks at a photo: Google Cloud Vision when GOOGLE_VISION_API_KEY is set (with Claude naming
+ * the item too when ANTHROPIC_API_KEY is set), else Claude, else the local model in Ollama when
+ * OLLAMA_PHOTO_MODEL is set, else null (Bing visual search). Google and Claude carry `perHour`,
+ * their hourly cap from ROTATION_PHOTOS_PER_HOUR.
  * @param {Record<string, string|undefined>} env process.env, or a test's own object
- * @returns {ReturnType<typeof createClaudeVision> | ReturnType<typeof createLocalVision> | null}
+ * @returns {ReturnType<typeof createClaudeVision> | ReturnType<typeof createGoogleVision>
+ *   | ReturnType<typeof createCombinedVision> | ReturnType<typeof createLocalVision> | null}
  */
 export function photoVisionFrom(env) {
   // Google first: it is the one that searches by the photo itself (reverse image search). With a
@@ -145,7 +210,7 @@ export function photoVisionFrom(env) {
 
 /**
  * Rotation AI's outfit generator: Claude (Haiku 5.5 unless ANTHROPIC_OUTFIT_MODEL says otherwise)
- * when ANTHROPIC_API_KEY is set, else null.
+ * when ANTHROPIC_API_KEY is set, else null. Its `perHour` is the cap from ROTATION_OUTFITS_PER_HOUR.
  * @param {Record<string, string|undefined>} env process.env, or a test's own object
  */
 export function outfitGeneratorFrom(env) {
@@ -167,15 +232,20 @@ export function hourlyLimitFrom(value, fallback) {
 /**
  * Starts the app server.
  * @param {{ port?: number, host?: string, upstream?: ReturnType<typeof createUpstream>, portFallbacks?: number,
- *   vision?: ReturnType<typeof photoVisionFrom>, outfits?: ReturnType<typeof outfitGeneratorFrom> }} [options]
+ *   vision?: ReturnType<typeof photoVisionFrom>, outfits?: ReturnType<typeof outfitGeneratorFrom>,
+ *   publicUrl?: string|null }} [options]
+ *   host: the address to listen on (empty or left out: 127.0.0.1);
  *   upstream: the guarded upstream (tests and e2e pass tests/fixtures/web/upstream.mjs fixtureUpstream());
  *   portFallbacks: when `port` is busy, how many of the next ports to try in order (0: fail with
  *   EADDRINUSE at once); vision: photo identification by Claude or the local model (null or left
- *   out: Bing visual search); outfits: Rotation AI's outfit generator (null or left out: none)
+ *   out: Bing visual search); outfits: Rotation AI's outfit generator (null or left out: none);
+ *   publicUrl: ROTATION_PUBLIC_URL, one https address it also answers at
  * @returns {Promise<{ server: http.Server, port: number, requestedPort: number, url: string, close: () => Promise<void> }>}
  *   port is the bound port; requestedPort the one asked for
  */
 export async function startAppServer({ port = DEFAULT_PORT, host = '127.0.0.1', upstream, portFallbacks = 0, vision = null, outfits = null, publicUrl = null } = {}) {
+  // An empty host would make Node listen on every interface: it means this computer only.
+  host = String(host ?? '').trim() || '127.0.0.1';
   const rootReal = await realpath(ROOT);
   const allowedHosts = new Set();
   const publicOrigins = new Set();
@@ -268,59 +338,89 @@ export async function startAppServer({ port = DEFAULT_PORT, host = '127.0.0.1', 
   };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  // Values already in the environment win over the file's.
-  const envFile = join(ROOT, '.env');
-  try {
-    if (existsSync(envFile)) process.loadEnvFile(envFile);
-  } catch (error) {
-    console.error(`closet-advisor/.env couldn't be read, so it was skipped: ${error?.message ?? error}`);
+// "the .env at the repo root" rather than a long path, in the startup log.
+function envFileName(file) {
+  if (file === ENV_FILES[0]) return 'closet-advisor/.env';
+  if (file === ENV_FILES[1]) return 'the .env at the repo root';
+  return file;
+}
+
+// "once", "2 times": how often a cap lets something happen in an hour.
+const timesAnHour = (n) => (n === 1 ? 'once an hour' : `${n} times an hour`);
+
+/**
+ * What npm start prints once it is listening, one line each. Caps are the configured ones
+ * (ROTATION_PHOTOS_PER_HOUR, ROTATION_OUTFITS_PER_HOUR), read from the engines' `perHour`.
+ * @param {{ url: string, port: number, requestedPort: number, host: string, publicUrl?: string|null,
+ *   vision?: ReturnType<typeof photoVisionFrom>, outfits?: ReturnType<typeof outfitGeneratorFrom>,
+ *   envFiles?: string[] }} state port: the bound port; requestedPort: the first one tried;
+ *   host: the address it listens on; envFiles: the .env files loadEnvFiles read
+ * @returns {string[]}
+ */
+export function startupMessages({ url, port, requestedPort, host, publicUrl = null, vision = null, outfits = null, envFiles = [] }) {
+  const lines = [];
+  if (port !== requestedPort) {
+    lines.push(`Port ${requestedPort} is in use, so Rotation is using port ${port} instead.`);
+    // The browser keeps the collection per address, so a new port starts from the demo data.
+    lines.push(`Items saved at port ${requestedPort} stay there. To get back to them, stop what is using port ${requestedPort} and run npm start again.`);
   }
-  const vision = photoVisionFrom(process.env);
-  const outfits = outfitGeneratorFrom(process.env);
+  lines.push(`Rotation is running at ${url}`);
+  lines.push(`Rotation Lite is at ${url}lite/`);
+  if (envFiles.length === 1) lines.push(`Settings were read from ${envFileName(envFiles[0])}.`);
+  else if (envFiles.length > 1) {
+    lines.push(`Settings were read from ${envFiles.map(envFileName).join(' and ')}. Where both give a variable a value, ${envFileName(envFiles[0])} wins.`);
+  }
+  const shared = publicAddress(publicUrl);
+  if (shared) {
+    lines.push(`Also answering at ${shared.url} (ROTATION_PUBLIC_URL), so anyone with that address can use it: Rotation Lite is at ${shared.url}lite/`);
+  }
+  lines.push('Live web lookups are on: product links and Bing search are fetched from this computer.');
+  if (outfits) {
+    lines.push(`Rotation AI outfits are on: when someone presses its button, the names, kinds and colors of their clothes (never photos) go to Claude (${outfits.model}), up to ${timesAnHour(outfits.perHour ?? OUTFITS_PER_HOUR)}.`);
+  } else {
+    lines.push('Rotation AI outfits are off. To turn them on, add ANTHROPIC_API_KEY to the .env at the repo root, then restart npm start.');
+  }
+  const onNetwork = Boolean(shared) || !['127.0.0.1', 'localhost', '::1'].includes(host);
+  const photos = vision?.perHour ?? PHOTOS_PER_HOUR;
+  if (vision?.engine === 'google-claude') {
+    lines.push(`Photo search is on: when someone presses its search button, Google Cloud Vision does a reverse image search and Claude (${vision.model.split(' + ')[1]}) names the item, then Bing Shopping is searched for that name.`);
+    if (onNetwork) lines.push(`Anyone on your network who can reach this server can run photo searches billed to your Google and Anthropic keys (up to ${photos} an hour each).`);
+  } else if (vision?.engine === 'google') {
+    lines.push('Photo search is on: Google Cloud Vision does a reverse image search when someone presses its search button, and Bing is searched for what it matched.');
+    if (onNetwork) lines.push(`Anyone on your network who can reach this server can run photo searches billed to your Google key (up to ${photos} an hour). Start it with GOOGLE_VISION_API_KEY= to turn that off.`);
+  } else if (vision?.engine === 'claude') {
+    lines.push(`Photo search is on: photos go to Claude (${vision.model}) only when someone presses its search button.`);
+    if (onNetwork) lines.push(`Anyone on your network who can reach this server can run photo searches billed to your Anthropic key (up to ${photos} an hour). Start it with ANTHROPIC_API_KEY= to turn that off.`);
+  } else if (vision?.engine === 'local') {
+    lines.push(`Photo search is on: ${vision.model} in Ollama on this computer names the item, and only that name goes to Bing.`);
+    if (onNetwork) lines.push('Anyone on your network who can reach this server can run photo searches on this computer. Start it with OLLAMA_PHOTO_MODEL= to turn that off.');
+  } else {
+    lines.push(
+      'Photo search uses Bing, which now asks for browser verification and refuses automated uploads. To turn on Rotation AI photo search, add GOOGLE_VISION_API_KEY (Google Cloud Vision), ANTHROPIC_API_KEY (Claude) or OLLAMA_PHOTO_MODEL (a free model in Ollama on this computer) to the .env at the repo root (see the README), then restart npm start.',
+    );
+  }
+  return lines;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const envFiles = loadEnvFiles(ENV_FILES);
   const { values } = parseArgs({ options: { port: { type: 'string' }, host: { type: 'string' } }, strict: false });
-  const given = values.port ?? (process.env.PORT || undefined);
-  const port = given === undefined ? DEFAULT_PORT : Number(given);
-  const host = String(values.host ?? process.env.HOST ?? '127.0.0.1');
-  // Only the default port falls back to the next free one; a port that was asked for is kept.
-  const portFallbacks = given === undefined ? PORT_FALLBACKS : 0;
-  const publicUrl = process.env.ROTATION_PUBLIC_URL || null;
-  startAppServer({ port, host, portFallbacks, vision, outfits, publicUrl })
-    .then(({ url, port: bound }) => {
-      if (bound !== port) {
-        console.log(`Port ${port} is in use, so Rotation is using port ${bound} instead.`);
-        // The browser keeps the collection per address, so a new port starts from the demo data.
-        console.log(`Items saved at port ${port} stay there. To get back to them, stop what is using port ${port} and run npm start again.`);
-      }
-      console.log(`Rotation is running at ${url}`);
-      console.log(`Rotation Lite is at ${url}lite/`);
-      const shared = publicAddress(publicUrl);
-      if (shared) {
-        console.log(`Also answering at ${shared.url} (ROTATION_PUBLIC_URL), so anyone with that address can use it: Rotation Lite is at ${shared.url}lite/`);
-      }
-      console.log('Live web lookups are on: product links and Bing search are fetched from this computer.');
-      if (outfits) {
-        console.log(`Rotation AI outfits are on: when someone presses its button, the names, kinds and colors of their clothes (never photos) go to Claude (${outfits.model}), up to ${OUTFITS_PER_HOUR} times an hour.`);
-      }
-      const onNetwork = Boolean(shared) || !['127.0.0.1', 'localhost', '::1'].includes(host);
-      if (vision?.engine === 'google-claude') {
-        console.log(`Photo search is on: when someone presses its search button, Google Cloud Vision does a reverse image search and Claude (${vision.model.split(' + ')[1]}) names the item, then Bing Shopping is searched for that name.`);
-        if (onNetwork) {
-          console.log('Anyone on your network who can reach this server can run photo searches billed to your Google and Anthropic keys (up to 60 an hour each).');
-        }
-      } else if (vision?.engine === 'google') {
-        console.log('Photo search is on: Google Cloud Vision does a reverse image search when someone presses its search button, and Bing is searched for what it matched.');
-        if (onNetwork) {
-          console.log('Anyone on your network who can reach this server can run photo searches billed to your Google key (up to 60 an hour). Start it with GOOGLE_VISION_API_KEY= to turn that off.');
-        }
-      } else if (vision?.engine === 'claude') {
-        console.log(`Photo search is on: photos go to Claude (${vision.model}) only when someone presses its search button.`);
-        if (onNetwork) {
-          console.log('Anyone on your network who can reach this server can run photo searches billed to your Anthropic key (up to 60 an hour). Start it with ANTHROPIC_API_KEY= to turn that off.');
-        }
-      } else if (vision?.engine === 'local') {
-        console.log(`Photo search is on: ${vision.model} in Ollama on this computer names the item, and only that name goes to Bing.`);
-        if (onNetwork) console.log('Anyone on your network who can reach this server can run photo searches on this computer. Start it with OLLAMA_PHOTO_MODEL= to turn that off.');
+  let address = null;
+  try {
+    address = listenAddressFrom(values, process.env);
+  } catch (error) {
+    console.error(`Rotation couldn't start: ${error?.message ?? error}`);
+    process.exitCode = 1;
+  }
+  if (address) {
+    const { port, host, portFallbacks } = address;
+    const vision = photoVisionFrom(process.env);
+    const outfits = outfitGeneratorFrom(process.env);
+    const publicUrl = process.env.ROTATION_PUBLIC_URL?.trim() || null;
+    startAppServer({ port, host, portFallbacks, vision, outfits, publicUrl })
+      .then(({ url, port: bound }) => {
+        for (const line of startupMessages({ url, port: bound, requestedPort: port, host, publicUrl, vision, outfits, envFiles })) console.log(line);
+        if (vision?.engine !== 'local') return;
         // Load the model now, so the first photo doesn't wait for it.
         vision
           .warm()
@@ -331,13 +431,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
             else console.log(`The photo model couldn't be loaded yet (${ready.code}). The first photo search will try again.`);
           })
           .catch((error) => console.error('Loading the photo model failed:', error?.message ?? error));
-      } else {
-        console.log('Photo search uses Bing, which now asks for browser verification and refuses automated uploads. To search photos for free on this computer, set OLLAMA_PHOTO_MODEL in closet-advisor/.env (see the README), or add ANTHROPIC_API_KEY for Claude. Then restart npm start.');
-      }
-    })
-    .catch((error) => {
-      if (error?.code === 'EADDRINUSE') console.error(portBusyMessage(port, portFallbacks));
-      else console.error(`Rotation couldn't start: ${error?.message ?? error}`);
-      process.exitCode = 1;
-    });
+      })
+      .catch((error) => {
+        if (error?.code === 'EADDRINUSE') console.error(portBusyMessage(port, portFallbacks));
+        else console.error(`Rotation couldn't start: ${error?.message ?? error}`);
+        process.exitCode = 1;
+      });
+  }
 }

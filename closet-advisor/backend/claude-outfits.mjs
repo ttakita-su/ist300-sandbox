@@ -121,7 +121,7 @@ export function outfitsFrom(answer, items, count) {
  * The outfit generator with Claude.
  * @param {{ apiKey: string, model?: string, now?: () => number, loadSdk?: () => Promise<any>, perHour?: number }} options
  *   loadSdk: tests pass a fake SDK module; the server imports the real one
- * @returns {{ engine: 'claude', model: string, suggest(items: unknown, opts?: { count?: number, timeoutMs?: number }): Promise<
+ * @returns {{ engine: 'claude', model: string, perHour: number, suggest(items: unknown, opts?: { count?: number, timeoutMs?: number }): Promise<
  *   { ok: true, outfits: Array<{ name: string, itemIds: string[], why: string }> }
  *   | { ok: false, status: 'invalid' | 'no_match' | 'unavailable', code: string }> }}
  */
@@ -203,5 +203,5 @@ export function createClaudeOutfits({ apiKey, model = OUTFIT_MODEL, now = Date.n
     return { ok: true, outfits };
   }
 
-  return { engine: 'claude', model, suggest };
+  return { engine: 'claude', model, perHour, suggest };
 }

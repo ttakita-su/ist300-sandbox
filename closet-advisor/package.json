@@ -4,6 +4,9 @@
   "private": true,
   "description": "Rotation: AI closet and shopping advisor prototype. Static site, no build step.",
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node backend/server.mjs",
     "serve": "node tests/serve.mjs",

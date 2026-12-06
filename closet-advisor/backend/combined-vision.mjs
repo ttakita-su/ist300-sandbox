@@ -6,8 +6,9 @@
 
 /**
  * @param {{ engine: 'google', identify: Function }} google from createGoogleVision()
- * @param {{ engine: 'claude', model: string, identify: Function }} claude from createClaudeVision()
- * @returns {{ engine: 'google-claude', model: string, identify(bytes: Uint8Array, mime: string, opts?: { deadline?: number }): Promise<object> }}
+ * @param {{ engine: 'claude', model: string, perHour?: number, identify: Function }} claude from createClaudeVision()
+ * @returns {{ engine: 'google-claude', model: string, perHour?: number, identify(bytes: Uint8Array, mime: string, opts?: { deadline?: number }): Promise<object> }}
+ *   perHour: Claude's hourly cap, the one its failure reasons name (npm start gives both the same)
  */
 export function createCombinedVision(google, claude) {
   async function identify(bytes, mime, opts = {}) {
@@ -20,5 +21,5 @@ export function createCombinedVision(google, claude) {
     if (seen.ok) return seen;
     return named;
   }
-  return { engine: 'google-claude', model: `web-detection + ${claude.model}`, identify };
+  return { engine: 'google-claude', model: `web-detection + ${claude.model}`, perHour: claude.perHour, identify };
 }

@@ -28,13 +28,17 @@ export function liveStatus({ photo = 'bing', outfits = null } = {}) {
   return { live: true, version: 1, engines: { lookup: 'page', search: 'bing', photo, outfits } };
 }
 
-// What a failed outfit request means for the person, as a sentence.
-function outfitFailure(result) {
+// "once", "2 times": how often the hourly cap let it happen.
+const timesInAnHour = (n) => (n === 1 ? 'once' : `${n} times`);
+const photosCount = (n) => (n === 1 ? '1 photo' : `${n} photos`);
+
+// What a failed outfit request means for the person, as a sentence. perHour: the configured cap.
+function outfitFailure(result, perHour = OUTFITS_PER_HOUR) {
   const code = result.code;
   if (code === 'too_few') return { status: 'invalid', reason: 'Add at least two items to your closet first.' };
   if (code === 'too_many') return { status: 'invalid', reason: 'Rotation AI can look at up to 200 items at a time.' };
   if (code === 'invalid') return { status: 'invalid', reason: "Rotation AI couldn't read these items. Reload the page and try again." };
-  if (code === 'local_limit') return { status: 'unavailable', reason: `Rotation AI has made outfits ${OUTFITS_PER_HOUR} times in the last hour, its limit to keep costs down. Try again later.` };
+  if (code === 'local_limit') return { status: 'unavailable', reason: `Rotation AI has made outfits ${timesInAnHour(perHour)} in the last hour, its limit to keep costs down. Try again later.` };
   if (code === 'refused' || code === 'no_outfits') return { status: 'no_match', reason: "Rotation AI couldn't put outfits together from these items. Try again, or add a few more clothes." };
   if (code === 'key') return { status: 'unavailable', reason: "Claude's API didn't accept the key. Check ANTHROPIC_API_KEY, then restart the server." };
   if (code === 'rate_limited') return { status: 'unavailable', reason: "Claude's API is limiting requests from this key. Wait a minute, then try again." };
@@ -93,16 +97,16 @@ const REASONS = {
   photoBlocked: "Bing isn't accepting automated photo searches from this computer right now. Try again in about 30 minutes, or search by name.",
   photoSession: "Bing's photo search page has changed, so the photo couldn't be sent. Search by name instead.",
   photoVerification:
-    'Bing now requires browser verification for photo uploads. Automatic photo search is unavailable. Open Bing Visual Search in your browser, or label the item yourself. To turn photo search back on, add OLLAMA_PHOTO_MODEL (a free model on this computer) or ANTHROPIC_API_KEY (Claude) to closet-advisor/.env, restart npm start, then reload Rotation.',
+    'Bing now requires browser verification for photo uploads. Automatic photo search is unavailable. Open Bing Visual Search in your browser, or label the item yourself. To turn photo search back on, add GOOGLE_VISION_API_KEY (Google Cloud Vision), ANTHROPIC_API_KEY (Claude) or OLLAMA_PHOTO_MODEL (a free model on this computer) to the .env at the repo root, restart npm start, then reload Rotation.',
   photoEngineChanged: "Rotation's photo search changed since this page was opened, so the photo wasn't sent. Reload Rotation to see where it goes now, then try again.",
   photoUnavailable: (code) => bingTrouble(code, "Bing's photo search"),
   claudeNoMatch: "Claude couldn't name a sneaker, watch or clothing item in this photo. Try a closer photo with the item filling the frame, or search by name.",
-  claudeUnavailable(code) {
-    if (code === 'key') return 'Claude refused the API key. Check ANTHROPIC_API_KEY in closet-advisor/.env, then restart npm start.';
+  claudeUnavailable(code, perHour = PHOTOS_PER_HOUR) {
+    if (code === 'key') return 'Claude refused the API key. Check ANTHROPIC_API_KEY in your .env file, then restart npm start.';
     if (code === 'rejected') return "Claude's API refused the request. Check the key's billing and limits in the Claude Console, then try again.";
     if (code === 'rate_limited') return "Claude's API is limiting requests from this key. Wait a minute, then try again.";
-    if (code === 'model') return "Claude doesn't offer the model named in ANTHROPIC_PHOTO_MODEL. Fix or clear it in closet-advisor/.env, then restart npm start.";
-    if (code === 'local_limit') return `Rotation has sent ${PHOTOS_PER_HOUR} photos to Claude in the last hour, its limit to keep costs down. Try again later, or label the item yourself.`;
+    if (code === 'model') return "Claude doesn't offer the model named in ANTHROPIC_PHOTO_MODEL. Fix or clear it in your .env file, then restart npm start.";
+    if (code === 'local_limit') return `Rotation has sent ${photosCount(perHour)} to Claude in the last hour, its limit to keep costs down. Try again later, or label the item yourself.`;
     if (code === 'sdk_missing') return 'Photo search with Claude needs its library. In the closet-advisor folder, run npm install, then restart npm start.';
     if (code === 'timeout') return 'Claude took too long to answer. Try again in a minute.';
     if (code === 'network') return "Claude's API couldn't be reached. Check the internet connection, then try again.";
@@ -110,11 +114,11 @@ const REASONS = {
     return "Claude's answer couldn't be read. Try again, or search by name.";
   },
   googleNoMatch: "Google couldn't find anything online that matches this photo. Try a closer photo with the item filling the frame, or search by name.",
-  googleUnavailable(code) {
-    if (code === 'key') return 'Google refused the API key. Check GOOGLE_VISION_API_KEY in closet-advisor/.env, then restart npm start.';
+  googleUnavailable(code, perHour = PHOTOS_PER_HOUR) {
+    if (code === 'key') return 'Google refused the API key. Check GOOGLE_VISION_API_KEY in your .env file, then restart npm start.';
     if (code === 'rejected') return "Google refused the request. In the Google Cloud console, turn on the Cloud Vision API for the key's project and make sure billing is set up, then try again.";
     if (code === 'rate_limited') return 'Google is limiting requests from this key. Wait a minute, then try again.';
-    if (code === 'local_limit') return `Rotation has sent ${PHOTOS_PER_HOUR} photos to Google in the last hour, its limit to keep costs down. Try again later, or label the item yourself.`;
+    if (code === 'local_limit') return `Rotation has sent ${photosCount(perHour)} to Google in the last hour, its limit to keep costs down. Try again later, or label the item yourself.`;
     if (code === 'timeout') return 'Google took too long to answer. Try again in a minute.';
     if (code === 'network') return "Google's API couldn't be reached. Check the internet connection, then try again.";
     if (code === 'http_error') return "Google's API answered with an error. Try again in a few minutes.";
@@ -123,7 +127,7 @@ const REASONS = {
   localNoMatch: "The local model couldn't name a sneaker, watch or clothing item in this photo. Try a closer photo with the item filling the frame, or search by name.",
   localUnavailable(code, model) {
     if (code === 'not_running') return "Ollama isn't running on this computer. Start it with ollama serve (or open the Ollama app), then try again.";
-    if (code === 'model') return `Ollama doesn't have the model ${model}. Run ollama pull ${model}, or fix OLLAMA_PHOTO_MODEL in closet-advisor/.env and restart npm start.`;
+    if (code === 'model') return `Ollama doesn't have the model ${model}. Run ollama pull ${model}, or fix OLLAMA_PHOTO_MODEL in your .env file and restart npm start.`;
     if (code === 'timeout') return 'The local model took too long to answer. The first photo after a pause waits for the model to load, so try again in a minute.';
     if (code === 'network') return 'The connection to Ollama broke before it answered. Try again, and restart Ollama if it keeps happening.';
     if (code === 'http_error') return 'Ollama answered with an error. Check the terminal running ollama serve, then try again.';
@@ -217,15 +221,19 @@ export async function downloadImage(upstream, input) {
   return { ok: true, type, finalUrl: res.url, body: res.body };
 }
 
-/** Why the photo engine named nothing, in its own words: Google's, Claude's or the local model's. */
+/**
+ * Why the photo engine named nothing, in its own words: Google's, Claude's or the local model's.
+ * A cap it reached is its own configured `perHour` (ROTATION_PHOTOS_PER_HOUR), not the default.
+ */
 function namingFailure(vision, named) {
+  const perHour = vision.perHour ?? PHOTOS_PER_HOUR;
   if (vision.engine === 'google') {
-    return named.status === 'no_match' ? { status: 'no_match', reason: REASONS.googleNoMatch } : { status: 'unavailable', reason: REASONS.googleUnavailable(named.code) };
+    return named.status === 'no_match' ? { status: 'no_match', reason: REASONS.googleNoMatch } : { status: 'unavailable', reason: REASONS.googleUnavailable(named.code, perHour) };
   }
   if (vision.engine === 'local') {
     return named.status === 'no_match' ? { status: 'no_match', reason: REASONS.localNoMatch } : { status: 'unavailable', reason: REASONS.localUnavailable(named.code, vision.model) };
   }
-  return named.status === 'no_match' ? { status: 'no_match', reason: REASONS.claudeNoMatch } : { status: 'unavailable', reason: REASONS.claudeUnavailable(named.code) };
+  return named.status === 'no_match' ? { status: 'no_match', reason: REASONS.claudeNoMatch } : { status: 'unavailable', reason: REASONS.claudeUnavailable(named.code, perHour) };
 }
 
 /**
@@ -272,12 +280,13 @@ export async function searchPhotoByName(vision, bing, bytes, mime, { now = Date.
 /**
  * POST /api/outfits: { items: [{ id, name, kind, color }], count? } -> outfits from Claude, each
  * { name, itemIds, why }, using only the items sent.
- * @param {{ engine: string, suggest: Function }} outfits from createClaudeOutfits()
+ * @param {{ engine: string, perHour?: number, suggest: Function }} outfits from createClaudeOutfits();
+ *   perHour: its configured hourly cap (ROTATION_OUTFITS_PER_HOUR), named when it is reached
  * @param {{ items?: unknown, count?: unknown }} args
  */
 export async function suggestOutfits(outfits, args) {
   const result = await outfits.suggest(args.items, { count: Number.isInteger(args.count) ? args.count : 3, timeoutMs: SEARCH_BUDGET_MS });
-  if (!result.ok) return outfitFailure(result);
+  if (!result.ok) return outfitFailure(result, outfits.perHour ?? OUTFITS_PER_HOUR);
   return { status: 'ok', engine: outfits.engine ?? 'claude', outfits: result.outfits };
 }
 
