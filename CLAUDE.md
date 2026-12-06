@@ -4,119 +4,129 @@
 
 This is Tomoyoshi Takita's sandbox for **IST300 — Prompts to Products** at Syracuse University. It contains several independent sites and coursework deliverables, rather than one application.
 
+**The graded capstone is Rotation (`closet-advisor/`) and Rotation Lite (`closet-advisor/lite/`), the MVP.** Final submission is due 2026-12-11. `PRD.md`, `docs/lab3-backlog.md`, `docs/03-architecture.md` and `docs/decisions/001-stack.md` describe the earlier Free Bet trainer, which was finished before the capstone moved to Rotation on 2026-10-15 (`docs/decisions/002-capstone-moves-to-rotation.md`).
+
 - Live site: https://ttakita-su.github.io/ist300-sandbox/
 - GitHub Pages serves the repository root from `main`; pushing to `main` publishes changes.
 - The existing stack is plain HTML, CSS, and JavaScript, with no build step. Preserve this approach unless a requested change calls for a different stack.
-- There is no root `package.json` or repository-wide npm command. Rotation has its own package and an optional Node backend.
+- There is no root `package.json`. Rotation has its own package in `closet-advisor/` and an optional Node server; install it from the root with `npm ci --prefix closet-advisor`.
+
+## Capstone rules
+
+The grader clones the repo onto another computer, runs `cp .env.example .env` at the root, fills it in, and follows only the README's **How to run it**. Everything else in the grade comes from the repository's history.
+
+- Keep that path working. A new environment variable, route, engine or setup step updates the root `.env.example`, README **How to run it**, `closet-advisor/README.md`, `closet-advisor/ARCHITECTURE.md` §2.1 and this file in the same commit. (`ROTATION_PUBLIC_URL`, the hourly caps, the Google+Claude engine and the Cloud Run files once shipped with no docs, and the grader's first step failed.)
+- Stories and acceptance criteria live in `docs/backlog.md` (ids `B#` both apps, `L#` Lite, `R#` full Rotation, `W#` won't). Each MVP criterion maps to a test in `docs/test-plan.md`. When a story changes, change it there and commit that change on its own, with the reason in the message. Cut stories move to WON'T with why; never delete them.
+- A decision that could have gone another way (a provider, a pivot, a cut, a design I rejected) gets a record in `docs/decisions/NNN-*.md` in the format of 001, with who decided and what was rejected, and a row in `docs/decisions/README.md`.
+- Commit messages: subject `Area: what changed`, then a body that says why. No one-letter messages (about a third of the early history has them). A revert says why. Never squash, amend a pushed commit, rebase or force-push: the history is graded evidence.
+- Ask before pushing, deploying (`gcloud run deploy`), creating API keys, or changing Secret Manager or Cloud Run settings.
+- Never read, print or commit any `.env`; `closet-advisor/.env` holds real keys. Verify with the fixture tests and fake engines, not by spending live keys.
+
+### What I had to correct, so do it this way
+
+- Make the smallest change that does what I asked. Asked for a way to close the Rotation AI outfits panel, the agent redesigned the whole panel; I had it reverted and asked for just an ✕ (`7509b47` → `521a251` → `33116f3`).
+- When I name exact items or a specific service, use them: store photos of the exact Demo fit items (not licensed lookalikes), Claude Haiku for outfits and labels, Google Cloud Vision for reverse image search. Offer a substitute only when the real one can't work, and say why.
+- Photo search looks for the exact item first, like Google Lens; labeling and then searching for the label is only the fallback (`8ff41e9`, decision 007).
+- Keep the hourly caps I set (60 by default) instead of lowering them to save money; tell me the cost instead.
 
 ## Repository map
 
 | Path | Purpose |
 | --- | --- |
 | `index.html` | Landing page linking to the sites |
-| `free-bet/index.html` | Free Bet Blackjack Strategy Trainer; inline styling and page logic |
-| `free-bet/extension/` | Manifest V3 Chrome side panel advisor; shared strategy and game logic |
-| `free-bet/emulator/` | Browser preview of the extension beside a mock table |
-| `blackjack/` | Blackjack 101: home, rules, strategy, glossary; shared `style.css` |
-| `ist400-blogsite/` | Post-Credits movie and TV blog template; shared `style.css` |
-| `closet-advisor/` | Rotation closet and shopping advisor prototype; `lite/` is Rotation Lite, a simpler no-account version |
+| `.env.example` | Rotation's settings template (the grader copies it to `.env`) |
+| `closet-advisor/` | Rotation, the capstone: closet and shopping prototype, Node server, tests; `lite/` is Rotation Lite |
+| `docs/backlog.md`, `docs/test-plan.md`, `docs/decisions/` | Capstone backlog, test plan and decision records |
+| `portfolio/` | My projects page; `portfolio/poster/` is Rotation Lite's animated TV poster |
+| `free-bet/` | Free Bet Blackjack trainer, its Chrome extension (`extension/`) and emulator (finished) |
 | `PRD.md`, `prd/index.html` | Free Bet product requirements in Markdown and published HTML |
-| `docs/` | Lab backlog, technical architecture, architecture map, stack decision |
+| `blackjack/`, `ist400-blogsite/` | Blackjack 101; the Post-Credits blog template |
+| `docs/superpowers/` | Specs and plans written with agents (the 2026-11-05 photo-search spec) |
 | `archive/` | Historical scratch files |
 
-The Twisted Takes team blog moved to the separate `ist444` repository. `ist400-blogsite/` here is the Post-Credits template.
+`AGENTS.md` points other agents to this file. The Twisted Takes team blog moved to the separate `ist444` repository.
 
 ## Local commands
 
-Run these from the repository root:
+From the repository root:
 
 ```sh
-# Serve every site; Rotation runs in demo mode here. --bind keeps it off the network: this
-# server serves every file, including dotfiles such as closet-advisor/.env.
+cp .env.example .env              # once; fill in ANTHROPIC_API_KEY (GOOGLE_VISION_API_KEY optional)
+npm ci --prefix closet-advisor    # the Anthropic SDK and Playwright
+
+# Serve every site in demo mode. --bind keeps it off the network: this server serves every
+# file, including .env and closet-advisor/.env.
 python3 -m http.server 8000 --bind 127.0.0.1
-# Open http://localhost:8000/
 
-# Free Bet strategy, engine, trainer/side-panel parity, and extension tests.
-node free-bet/tests.cjs
-
-# Extension tests alone.
-node free-bet/extension-tests.cjs
+node free-bet/tests.cjs           # Free Bet strategy, engine, parity and extension tests
 ```
 
-For Rotation, run commands inside `closet-advisor/`:
+In `closet-advisor/`:
 
 ```sh
-cd closet-advisor
-npm start          # Node 24+; serves the app and live lookup API
+npm start          # Node 24+; serves Rotation and /lite/ plus the live API on 127.0.0.1:8130-8139
 npm run serve      # Static demo server only
-npm test           # Node unit/integration tests; no dependency install required
-npm run test:e2e   # Playwright browser checks
+npm test           # Unit and integration tests; no install, key or network
+npm run test:e2e   # 7 Playwright suites (needs npx playwright install chromium once)
 npm run eval       # Synthetic matching evaluation; rewrites docs/evaluation.md
 ```
 
-Rotation needs no install step to run the app or unit tests. Reverse image search with Google needs a `GOOGLE_VISION_API_KEY` (Cloud Vision API turned on, billing set up) in `closet-advisor/.env`. Photo search with Claude needs the Anthropic SDK (`npm install`) and an `ANTHROPIC_API_KEY` in `closet-advisor/.env`; the free local alternative needs Ollama running with a pulled vision model and `OLLAMA_PHOTO_MODEL` in `.env` (see `closet-advisor/README.md`). Browser tests require its dev dependencies (`npm ci`) and a Playwright Chromium installation (`npx playwright install chromium` if missing). `npm start` binds to `127.0.0.1`, tries ports 8130–8139, and prints the URL. `npm start -- --port 8140` selects another port.
+`npm start -- --port 8140` picks another port. The Anthropic SDK is needed for Claude photo naming and Rotation AI outfits.
 
 ## General editing conventions
 
-- Keep each site's entry point as `index.html` within its own folder. Folder names are public URL paths.
-- Use relative links and asset paths so sites work beneath `/ist300-sandbox/` on GitHub Pages. Avoid root-relative paths such as `/css/style.css`.
-- Follow the existing organization of the affected site: some pages are self-contained; others share a stylesheet or JavaScript files. Avoid unrelated formatting changes, especially to dense inline code.
-- Match each site's established visual style. Preserve responsive layouts, semantic HTML, labeled controls, keyboard access, visible focus, and reduced-motion support.
+- Keep each site's entry point as `index.html` within its own folder. Folder names are public URL paths. Use relative links so sites work beneath `/ist300-sandbox/`.
+- Follow the affected site's existing organization and visual style. Preserve responsive layouts, semantic HTML, labeled controls, keyboard access, visible focus and reduced-motion support.
 - Update the root landing page and README when adding a site or changing navigation.
-- Never commit real credentials, local environment files, dependency directories, or machine-specific `.claude/settings.local.json`.
-- Keep changes scoped to the request and preserve unrelated working-tree changes. Report what changed and what was actually verified.
+- Never commit real credentials, local environment files, dependency directories, or `.claude/settings.local.json`.
 
-## Free Bet trainer and extension
+## Free Bet trainer and extension (finished)
 
-Read [free-bet/STRATEGY.md](free-bet/STRATEGY.md) before modifying rules, chart data, payouts, or recommendations.
-
-- `free-bet/extension/strategy.js` is the single shared source for the trainer and side panel. It defines `Strategy`, `Engine`, `Rules`, `Classic`, `ClassicRules`, and `Games` as classic-script globals. Preserve its ability to load directly in both contexts.
-- The trainer grades **Free Bet only** using `Strategy`. The side panel supports both Free Bet and regular blackjack using the appropriate game definitions.
-- Preserve distinct original-hand and free-hand charts. Unsupported Free Bet states return a gap (`null`); do not invent an optimal play. Regular blackjack uses its documented fallback rules.
-- Keep recommendations consistent with the cited chart and configured table rules. Explain rule changes and update the strategy reference and regression cases together.
-- Trainer history uses `localStorage` keys `freebet.history.v1` and `freebet.primer.v1`. Only completed rounds persist; maintain compatibility with saved data.
-- The extension requests only `sidePanel` and `storage`. It accepts manual card entry, makes no network requests, and does not inspect other pages. History uses `chrome.storage.local`, with a `localStorage` fallback for the plain-page preview.
-- `node free-bet/tests.cjs` includes `extension-tests.cjs`. Its VM/stub-DOM tests do not replace checking changed UI in a browser. Load `free-bet/extension/` unpacked in Chrome for extension-specific behavior.
-- Existing strategy fixtures do not establish that every launch requirement is complete. Consult `STRATEGY.md` for outstanding validation.
+Read `free-bet/STRATEGY.md` before changing rules, charts, payouts or recommendations. `free-bet/extension/strategy.js` is the one strategy source for the trainer and the side panel and must keep loading as a classic script in both. Unsupported Free Bet states return a gap (`null`); never invent a play. Keep `freebet.history.v1` and `freebet.primer.v1` compatible. The extension asks only for `sidePanel` and `storage` and makes no network requests. Run `node free-bet/tests.cjs`, and check UI changes with the unpacked extension in Chrome.
 
 ## Rotation (`closet-advisor/`)
 
-Read [closet-advisor/README.md](closet-advisor/README.md) for operation and [closet-advisor/ARCHITECTURE.md](closet-advisor/ARCHITECTURE.md) for data contracts and design conventions. [closet-advisor/docs/PLAN.md](closet-advisor/docs/PLAN.md) describes a future production build; the current app is the vanilla JavaScript prototype.
+Read [closet-advisor/README.md](closet-advisor/README.md) for operation and [closet-advisor/ARCHITECTURE.md](closet-advisor/ARCHITECTURE.md) for data contracts and design conventions. [closet-advisor/docs/PLAN.md](closet-advisor/docs/PLAN.md) and `docs/production.env.example` describe a production build that was never made.
 
 ### Boundaries
 
-- `js/app.js` bootstraps the app; `js/lib/router.js` provides hash routing; `js/screens/index.js` registers screens.
-- Screens call `api` from `js/client.js`. The in-tab API dispatcher is `js/server/api.js`; operations live in `js/server/ops/`, role/ownership policy in `js/server/policy.js`, and persistence in `js/server/db.js`.
-- The prototype keeps items and photos in IndexedDB, with an in-memory fallback. Its browser "server" and demo accounts are not a production security boundary.
-- `js/engine/` holds matching, recommendation, image, and related logic. Preserve Node-compatible pure logic and use provider adapters for browser-only work.
-- `backend/` is a separate Node-only HTTP server for live store lookups. Browser code reaches it through same-origin `./api/*` requests in `js/server/providers/web.browser.js`; never import backend modules into browser code.
-- GitHub Pages and static servers serve `api/status.json` with `live: false`. Only the Node server enables real product-link lookup, Bing search, and user-initiated photo search. Photo search does a Google Cloud Vision reverse image search (`backend/google-vision.mjs`, web detection; its matching pages lead the results, and Rotation Lite's exact mode shows only those pages, with their pictures, without a Bing search) when `GOOGLE_VISION_API_KEY` is set, otherwise names the item with Claude (`backend/claude-vision.mjs`, the `@anthropic-ai/sdk` dependency, imported on first use) when `ANTHROPIC_API_KEY` is set, otherwise with a vision model in Ollama on `127.0.0.1:11434` (`backend/local-vision.mjs`) when `OLLAMA_PHOTO_MODEL` is set, then searches Bing for that name; with neither it falls back to Bing visual search, which currently requires browser verification. Never route around that verification. Unit tests use a fake SDK and a fake fetch; they never need a key, Ollama or the network.
-- `supabase/migrations/` and `.env.example` support the production plan. The prototype does not use Supabase. `npm start` loads every variable in `closet-advisor/.env` (the environment wins) and uses `PORT`, `HOST`, `GOOGLE_VISION_API_KEY`, `ANTHROPIC_API_KEY`, the optional `ANTHROPIC_PHOTO_MODEL` and `OLLAMA_PHOTO_MODEL` (photo search), and the optional `ANTHROPIC_OUTFIT_MODEL` (Rotation Lite's outfit generator, `backend/claude-outfits.mjs`, Claude Haiku 5.5 by default); `npm run weather` reads `OPEN_METEO_KEY`. Plain static servers such as `python3 -m http.server` serve `.env` too, so bind them to `127.0.0.1`. Read `supabase/README.md` for migration gaps and validation limits before database work.
+- `js/app.js` bootstraps the full app; `js/lib/router.js` provides hash routing; `js/screens/index.js` registers screens. Screens call `api` from `js/client.js`; the in-tab API is `js/server/api.js`, operations are in `js/server/ops/`, policy in `js/server/policy.js`, persistence in `js/server/db.js`. Its browser "server" and demo accounts are not a security boundary.
+- `js/engine/` holds matching, recommendation, image and outfit-suggestion logic. Keep it Node-compatible and use provider adapters for browser-only work.
+- `backend/` is the Node-only server. Browser code reaches it through same-origin `./api/*` requests in `js/server/providers/web.browser.js`; never import backend modules into browser code.
+- `npm start` reads the environment, then `closet-advisor/.env`, then the root `.env` (first value wins; `loadEnvFiles` in `backend/server.mjs`). An empty `HOST` is 127.0.0.1.
+- Photo engines (`photoVisionFrom`): `GOOGLE_VISION_API_KEY` with `ANTHROPIC_API_KEY` is `google-claude` (Google's matching pages lead, Claude names the item); Google alone is `google`; Anthropic alone is `claude` (Claude names it, then Bing is searched); `OLLAMA_PHOTO_MODEL` alone is `local`; none falls back to Bing visual search, which requires browser verification. Never route around that verification. The photo model defaults to `claude-haiku-5-5`, as I chose (`ANTHROPIC_PHOTO_MODEL` changes it).
+- Rotation AI outfits (`backend/claude-outfits.mjs`, `POST /api/outfits`) exist only with `ANTHROPIC_API_KEY`: they send item id, name, kind and color, never photos, and the server drops anything not in the closet.
+- Hourly caps: `ROTATION_PHOTOS_PER_HOUR` and `ROTATION_OUTFITS_PER_HOUR` (1–1000, default 60). `ROTATION_PUBLIC_URL` adds one https address (a tunnel or Cloud Run). The `Dockerfile` is for Cloud Run with keys from Secret Manager; from Google's data centers Bing returns no shopping pictures, so demos run on the laptop with a Cloudflare tunnel.
+- GitHub Pages and static servers serve `api/status.json` with `live: false`; then the live features say they need `npm start`.
+
+### Rotation Lite (`lite/`)
+
+- `lite/js/app.js` (routes), `model.js` (pure rules, tested in `tests/unit/lite.test.mjs`), `store.js` (IndexedDB `rotation-lite` with its own `DB_VERSION`, memory fallback), `media.js`, `demo.js` (the Demo fit, flag `rotation-lite.example.v1`), `screens/`. Browser checks: `tests/e2e/lite.mjs`, with fake engines and blocked network.
+- No account and no catalog; three tabs. Rotation AI is the first choice after a photo when a photo engine exists; exact mode (header `X-Rotation-Photo-Mode: exact`) shows only Google's matching pages and falls back to a name search marked `similar`. When the store search fails after naming, the label is kept.
 
 ### Implementation conventions
 
 - Use vanilla ES modules with explicit `.js` import extensions and JSDoc on exported functions.
-- Render with the escaping `html` template in `js/lib/html.js`; reserve `raw()` for trusted generated markup. Pass `href` and `src` values through `safeUrl()`.
+- Render with the escaping `html` template in `js/lib/html.js`; reserve `raw()` for trusted generated markup. Pass `href` and `src` values through `safeUrl()`. Text fields use the server's own limits (`js/ui/limits.js`).
 - Money uses integer minor units and an ISO currency; format it with the shared helpers. Record times as ISO strings and use injected `ctx.now()` in server operations. Unknown values stay `null`; sizes always include their size system.
 - Reuse `css/tokens.css`, `css/components.css`, and `js/ui/`. Preserve the Archivo typography, indigo ink, signal-orange accent, label strips, both themes, and mobile touch targets.
 - Keep fictional catalog data and demo offers labeled. Real store results become user-confirmed custom items; a seen store price is neither a paid price nor a verified offer.
-- Photos leave the device for live visual search only after the user presses its search button. Preserve ownership checks, stylist redaction, image provenance, export, and deletion behavior.
-- Preserve backend URL/address checks, request-origin checks, limits, and static-file allowlists. Exercise live lookup changes with fixture upstreams rather than real stores.
-- Bump `DB_VERSION` when adding IndexedDB stores or indexes. Preserve existing data when changing persistence.
-- The HTTPS app registers `sw.js`; investigate service-worker caches when published changes appear stale. API responses must stay outside that cache.
+- A photo leaves the device only when the person presses Rotation AI or the photo search button, and item names only for Search online or Make outfits for me. When a data flow changes, update every claim about it in the same commit: Lite's add screen, the README Privacy section and `portfolio/index.html`.
+- Preserve ownership checks, stylist redaction, image provenance, export and deletion, backend URL/address checks, request-origin checks, limits and static-file allowlists. Exercise live lookup changes with fixture upstreams, not real stores.
+- Bump the right `DB_VERSION` (`js/server/db.js` or `lite/js/store.js`) when adding IndexedDB stores or indexes, and keep existing data.
+- The HTTPS app registers `sw.js`; investigate service-worker caches when published changes appear stale. API responses stay outside that cache.
 
 ### Validation
 
-Use `npm test` for data, engine, API, and backend changes; use `npm run test:e2e` for affected routes, photo flows, and web-product flows. Default tests use local fixtures; `npm run test:e2e -- --ocr` additionally downloads the optional OCR assets. Synthetic evaluation results do not establish accuracy on real product photos, and `npm run eval` changes a tracked report.
+Use `npm test` for data, engine, API and backend changes and `npm run test:e2e` for routes, photo flows, web-product flows and Lite. Default tests use local fixtures; `npm run test:e2e -- --ocr` also downloads the optional OCR assets. Synthetic evaluation results don't establish accuracy on real photos, and `npm run eval` changes a tracked report.
 
 ## Coursework and documentation
 
-- Keep `PRD.md` and `prd/index.html` synchronized when requirements change.
-- `docs/lab3-backlog.md` contains story IDs (`S#`, `W#`) and acceptance criteria; PRD features use `F#`. Retain those identifiers when tracing implementation to coursework.
-- The Free Bet MVP architecture is documented in `docs/03-architecture.md`, `docs/design/architecture-map.md`, and `docs/decisions/001-stack.md`. Update affected diagrams, references, and limitations when changing that architecture.
+- Capstone: `docs/backlog.md`, `docs/test-plan.md`, `docs/decisions/` and Rotation's own docs. Keep them true to the code.
+- Free Bet: keep `PRD.md` and `prd/index.html` synchronized; `docs/lab3-backlog.md` uses `S#`/`W#` and the PRD `F#`.
 - Describe implemented behavior separately from proposals. Do not claim interviews, independent audits, browser checks, deployments, or test runs that did not occur.
-- For Post-Credits posts, follow `ist400-blogsite/README.md`: copy the appropriate sample, update the reviews archive, home feature/grid, and related-post links.
+- For Post-Credits posts, follow `ist400-blogsite/README.md`.
 
 ## Before finishing
 
-Run the relevant existing checks and inspect the diff. For static-page changes, serve the site and check the affected links, layout, and interactions at phone and desktop sizes. For documentation-only work, check referenced paths and `git diff --check`; app tests are unnecessary unless behavior changes. State any checks that could not be run. Treat a push to `main` as publishing to the live site.
+Run the relevant checks and inspect the diff. For static-page changes, serve the site and check the affected links, layout and interactions at phone and desktop sizes. For documentation-only work, check referenced paths and `git diff --check`. When setup changes, follow README **How to run it** in a fresh clone. State any checks that could not be run. Treat a push to `main` as publishing to the live site.
