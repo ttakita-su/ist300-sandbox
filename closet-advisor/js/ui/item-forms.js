@@ -22,6 +22,7 @@ import {
 import { PICKABLE_COLORS, colorLabel } from '../data/colors.js';
 import { field, selectField, thumb, chipGroup } from './components.js';
 import { hydratePhotos } from './hydrate.js';
+import { TEXT_LIMITS } from './limits.js';
 
 const WAISTS = ['28', '29', '30', '31', '32', '33', '34', '36', '38', '40'];
 const INSEAMS = ['28', '30', '32', '34', '36'];
@@ -31,9 +32,9 @@ export function customItemFields(category, values = {}) {
   const types = [...new Set([...(PRODUCT_TYPES[category] ?? []), ...(values.type ? [values.type] : [])])];
   const colors = [...new Set([...(values.colors ?? []), ...PICKABLE_COLORS])];
   return html`<div class="form-grid two">
-    ${field({ label: 'Brand', name: 'custom.brand', value: values.brand ?? '', required: category !== 'clothing', optional: category === 'clothing', hint: category === 'clothing' ? 'Leave blank if you do not know it.' : null })}
-    ${field({ label: 'Name', name: 'custom.name', value: values.name ?? '', required: true, placeholder: 'For example, my blue striped shirt' })}
-    ${field({ label: 'Color or version', name: 'custom.variantName', value: values.variantName ?? '', optional: true })}
+    ${field({ label: 'Brand', name: 'custom.brand', value: values.brand ?? '', required: category !== 'clothing', optional: category === 'clothing', hint: category === 'clothing' ? 'Leave blank if you do not know it.' : null, attrs: `maxlength="${TEXT_LIMITS.brand}"` })}
+    ${field({ label: 'Name', name: 'custom.name', value: values.name ?? '', required: true, placeholder: 'For example, my blue striped shirt', attrs: `maxlength="${TEXT_LIMITS.name}"` })}
+    ${field({ label: 'Color or version', name: 'custom.variantName', value: values.variantName ?? '', optional: true, attrs: `maxlength="${TEXT_LIMITS.variantName}"` })}
     ${selectField({ label: 'Type', name: 'custom.type', options: types.map((t) => ({ value: t, label: TYPE_LABEL[t] ?? t })), value: values.type ?? '', placeholder: 'Not sure', optional: true })}
   </div>
   ${chipGroup({ legend: 'Main colors', name: 'colors', options: colors.map((c) => ({ value: c, label: colorLabel(c) })), selected: values.colors ?? [] })}`;
@@ -172,15 +173,15 @@ export function ownedDetailsFields(opts) {
       </div>
       ${field({ label: 'Purchase date', name: 'purchase.date', type: 'date', value: purchase.date ?? '', optional: true, attrs: `max="${today}"` })}
     </div>
-    ${field({ label: 'Bought from', name: 'purchase.from', value: purchase.from ?? '', optional: true, placeholder: 'Store or seller' })}
-    ${field({ label: 'Notes', name: 'notes', type: 'textarea', value: v.notes ?? '', optional: true, hint: 'Private. Only you can see notes unless you choose to share them with a stylist.' })}
+    ${field({ label: 'Bought from', name: 'purchase.from', value: purchase.from ?? '', optional: true, placeholder: 'Store or seller', attrs: `maxlength="${TEXT_LIMITS.boughtFrom}"` })}
+    ${field({ label: 'Notes', name: 'notes', type: 'textarea', value: v.notes ?? '', optional: true, hint: 'Private. Only you can see notes unless you choose to share them with a stylist.', attrs: `maxlength="${TEXT_LIMITS.notes}"` })}
     ${opts.category === 'watch' && opts.type !== 'strap'
       ? field({
           label: 'Serial number',
           name: 'serialNumber',
           value: v.serialNumber ?? '',
           optional: true,
-          attrs: 'autocomplete="off" spellcheck="false"',
+          attrs: `maxlength="${TEXT_LIMITS.serialNumber}" autocomplete="off" spellcheck="false"`,
           hint: "Private. It's never shared and isn't used to identify the model.",
         })
       : ''}

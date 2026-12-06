@@ -2,7 +2,9 @@
 // so the closet starts empty and the demo data is never touched. At phone size it drives the
 // eight acceptance checks (AC1-AC8) through the screens, with page reloads to prove IndexedDB
 // keeps each change, then two navigation checks (N1, N2) and two unexpected-user tests per
-// action (C1-D2). A short pass repeats create and read at desktop size in the dark theme.
+// action (C1-D2). Then edge cases from the 2026-12-05 browser audit: names past the server's
+// 120-character limit (C3, C4, U3), links to records that aren't there (R3, R4), and a browser
+// that blocks storage (S1). A short pass repeats create and read at desktop size in the dark theme.
 // Each check prints pass/FAIL with its ID (used in docs/D08_INVENTORY_REPORT.md), and "note"
 // lines record what the screen showed. The run fails on any failed check, console error, page
 // error, failed request or request that would leave this machine.
@@ -164,11 +166,20 @@ async function fillItem(page, { brand, name, color }) {
 
 const addButton = (page) => page.locator('form[data-manual] [type="submit"]');
 
+/**
+ * Taps a control at the bottom of a page. The toast from the last save sits just above the tab
+ * bar for about three seconds and can cover it; a person would wait for it, so the test does too.
+ */
+async function tapBottom(page, target) {
+  await page.waitForFunction(() => !document.querySelector('#toasts .toast'), null, { timeout: 8000 });
+  await (typeof target === 'string' ? page.locator(target) : target).click();
+}
+
 /** Adds an item through the form and returns its id from the item page's address. */
 async function addItem(page, item) {
   await openAddForm(page, item.category);
   await fillItem(page, item);
-  await addButton(page).click();
+  await tapBottom(page, addButton(page));
   await toast(page, 'Added to your collection');
   await landed(page, /^#\/collection\/[^/?]+$/);
   return decodeURIComponent(hash(page).split('/')[2]);
@@ -279,7 +290,7 @@ try {
     for (const name of ['', '     ']) {
       await openAddForm(page, 'clothing');
       await fillItem(page, { brand: 'Uniqlo', name, color: 'Navy' });
-      await addButton(page).click();
+      await tapBottom(page, addButton(page));
       await fieldError(page, 'custom.name').waitFor({ timeout: 4000 });
       assert.equal(await fieldError(page, 'custom.name').innerText(), 'Enter a name');
       assert.equal(hash(page), '#/add/manual?dest=owned&category=clothing&type=', 'still on the form');
@@ -306,7 +317,7 @@ try {
     await cancel(page);
     await landed(page, new RegExp(`^#/collection/${ids.shirt}$`));
     assert.ok((await mainText(page)).includes('Oxford shirt'), 'the item page shows the old name');
-    await page.click('[data-delete]');
+    await tapBottom(page, '[data-delete]');
     await sheet(page).waitFor();
     note('AC8', `delete dialog: "${(await sheet(page).innerText()).replace(/\s+/g, ' ')}"`);
     await sheet(page).locator('button', { hasText: 'Cancel' }).click();
@@ -331,7 +342,7 @@ try {
   await check('AC5', 'Deleting an item removes only that item', async () => {
     const shirtBefore = await getItem(page, ids.shirt);
     await openFromList(page, 'F-91W-1');
-    await page.click('[data-delete]');
+    await tapBottom(page, '[data-delete]');
     await sheet(page).locator('[data-confirm]').click();
     await toast(page, 'Deleted');
     await landed(page, /^#\/collection$/);
@@ -356,7 +367,7 @@ try {
     const before = (await owned(b)).length;
     await openAddForm(b, 'clothing');
     await fillItem(b, { brand: 'Uniqlo', name: '​', color: 'Navy' });
-    await addButton(b).click();
+    await tapBottom(b, addButton(b));
     await b.waitForTimeout(800);
     const error = (await fieldError(b, 'custom.name').count()) ? await fieldError(b, 'custom.name').innerText() : null;
     const after = await owned(b);
@@ -375,7 +386,7 @@ try {
     const values = { brand: await b.inputValue('#f-custom-brand'), name: await b.inputValue('#f-custom-name'), color: await b.inputValue('#f-custom-variantName') };
     note('C2', `after picking Watch the fields hold ${JSON.stringify(values)}`);
     assert.deepEqual(values, { brand: 'Seiko', name: 'Presage', color: 'Blue dial' }, 'typed text survives the category change');
-    await addButton(b).click();
+    await tapBottom(b, addButton(b));
     await toast(b, 'Added to your collection');
     await landed(b, /^#\/collection\/[^/?]+$/);
     const saved = await getItem(b, decodeURIComponent(hash(b).split('/')[2]));
@@ -448,7 +459,7 @@ try {
   await check('D1', 'Delete: delete an item, then press the browser Back button', async () => {
     const id = await addItem(b, { category: 'sneaker', brand: 'Adidas', name: 'Samba', color: 'White' });
     await openFromList(b, 'Samba');
-    await b.click('[data-delete]');
+    await tapBottom(b, '[data-delete]');
     await sheet(b).locator('[data-confirm]').click();
     await toast(b, 'Deleted');
     await landed(b, /^#\/collection$/);
@@ -465,7 +476,7 @@ try {
     const first = await addItem(b, SHOE);
     await openAddForm(b, 'sneaker');
     await fillItem(b, SHOE);
-    await addButton(b).click();
+    await tapBottom(b, addButton(b));
     await sheet(b).waitFor();
     note('D2', `duplicate warning: "${(await sheet(b).locator('h2').first().innerText())}"`);
     await sheet(b).locator('[data-dup-add]').click();
@@ -475,7 +486,7 @@ try {
     assert.notEqual(second, first);
     const firstBefore = await getItem(b, first);
     const total = (await owned(b)).length;
-    await b.click('[data-delete]');
+    await tapBottom(b, '[data-delete]');
     await sheet(b).locator('[data-confirm]').click();
     await toast(b, 'Deleted');
     await landed(b, /^#\/collection$/);
@@ -484,8 +495,149 @@ try {
     assert.equal((await owned(b)).length, total - 1);
     assert.equal((await tiles(b)).filter((t) => t.includes('Air Force 1')).length, 1);
   });
+
+  // ============ Edge cases from the 2026-12-05 browser audit (R12, R06/R07, R10) ============
+  const LONG = `<img src=x onerror=alert(7)> ${'Z'.repeat(480)}`;
+
+  await check('C3', 'Create: a 509-character name with HTML stops at 120 characters, as the server keeps it', async () => {
+    await openAddForm(b, 'clothing');
+    for (const id of ['f-custom-brand', 'f-custom-name', 'f-custom-variantName']) assert.equal(await b.getAttribute(`#${id}`, 'maxlength'), '120', `${id} has maxlength 120`);
+    await fillItem(b, { brand: 'Brand🔥', name: LONG, color: 'Ecru' });
+    const typed = await b.inputValue('#f-custom-name');
+    assert.equal(typed, LONG.slice(0, 120), 'typing stops at 120 characters');
+    await tapBottom(b, addButton(b));
+    await toast(b, 'Added to your collection');
+    await landed(b, /^#\/collection\/[^/?]+$/);
+    const saved = await getItem(b, decodeURIComponent(hash(b).split('/')[2]));
+    assert.equal(saved.custom.name, typed.trim(), 'the server kept every character the form held');
+    assert.equal(await b.locator('main img[src="x"]').count(), 0, 'the HTML in the name is text');
+    // The unbroken run of Z's wraps inside the label strip instead of running past its edge.
+    const label = await b.$eval('main .label-name', (el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    note('C3', `label name box ${label.client}px wide, content ${label.scroll}px`);
+    assert.ok(label.scroll <= label.client + 1, `the name wraps in the label (${label.scroll} > ${label.client})`);
+    await fitsScreen(b, 'long-word item page');
+    await shot(b, 'long-word');
+  });
+
+  await check('C4', 'Create: a name forced past maxlength by a script gets a field error and saves nothing', async () => {
+    const before = (await owned(b)).length;
+    await openAddForm(b, 'clothing');
+    await fillItem(b, { brand: 'Uniqlo', color: 'Navy' });
+    await b.$eval('#f-custom-name', (el, value) => (el.value = value), LONG);
+    await tapBottom(b, addButton(b));
+    await fieldError(b, 'custom.name').waitFor({ timeout: 4000 });
+    assert.equal(await fieldError(b, 'custom.name').innerText(), 'Keep it to 120 characters or fewer');
+    assert.match(hash(b), /^#\/add\/manual\?/, 'still on the form');
+    assert.equal((await owned(b)).length, before, 'nothing was saved');
+  });
+
+  await check('U3', 'Update: the edit form has the same limits and refuses a name forced past them', async () => {
+    const before = await getItem(b, keep);
+    await go(b, `/collection/${keep}/edit`);
+    for (const [id, max] of [['f-custom-name', '120'], ['f-custom-brand', '120'], ['f-custom-variantName', '120'], ['f-purchase-from', '120'], ['f-notes', '2000']]) {
+      assert.equal(await b.getAttribute(`#${id}`, 'maxlength'), max, `${id} has maxlength ${max}`);
+    }
+    await b.$eval('#f-custom-name', (el, value) => (el.value = value), LONG);
+    await save(b);
+    await fieldError(b, 'custom.name').waitFor({ timeout: 4000 });
+    assert.equal(await fieldError(b, 'custom.name').innerText(), 'Keep it to 120 characters or fewer');
+    await reload(b);
+    assert.deepEqual(await getItem(b, keep), before, 'the item is unchanged');
+  });
+
+  /** Opens a link to a record that isn't there: a not-found page with a way back, no "Try again". */
+  async function expectNotFound(id, page, route, back, backLabel) {
+    const problemsBefore = problems.length;
+    await go(page, route);
+    const state = page.locator('main section.state');
+    assert.equal(await state.count(), 1, `${route}: a message says it isn't there`);
+    note(id, `${route}: "${await h1(page)}" / "${(await state.innerText()).replace(/\s+/g, ' ')}"`);
+    assert.equal(await page.locator('main [data-router-retry]').count(), 0, `${route}: no Try again`);
+    assert.equal((await state.locator(`a[href="${back}"]`).innerText()).trim(), backLabel, `${route}: links back to ${back}`);
+    assert.deepEqual(problems.slice(problemsBefore), [], `${route}: no console errors`);
+  }
+
+  await check('R3', 'Read: links to a missing wishlist item, product, match, offer or stylist request lead back to their section', async () => {
+    for (const [route, back, label] of [
+      ['/wishlist/wsh_missing', '#/wishlist', 'Back to wishlist'],
+      ['/product/no-such-product', '#/discover', 'Back to Discover'],
+      ['/match/job_missing', '#/add', 'Back to Add item'],
+      ['/go/offer_missing', '#/discover', 'Back to Discover'],
+      ['/profile/stylist/req_missing', '#/profile/stylist', 'Back to Stylist'],
+      ['/collection/own_missing', '#/collection', 'Back to collection'],
+      ['/outfits/fit_missing', '#/outfits', 'Back to outfits'],
+    ]) {
+      await expectNotFound('R3', b, route, back, label);
+    }
+    await go(b, '/wishlist/wsh_missing');
+    await shot(b, 'missing-wish');
+    await b.locator('main section.state a', { hasText: 'Back to wishlist' }).click();
+    await landed(b, /^#\/wishlist$/);
+    assert.equal(await h1(b), 'Wishlist');
+    await fitsScreen(b, 'wishlist after a missing item');
+  });
   await b.close();
   await breaks.close();
+
+  await check('R4', 'Read: a stylist with no clients opening a missing request, product or offer is led back to client requests', async () => {
+    const context = await openContext();
+    const s = await openPage(context);
+    await s.evaluate(async () => {
+      const client = await import('./js/client.js');
+      client.setSession(await client.api.signInDemo({ userId: 'usr_demo_riley' }));
+    });
+    for (const route of ['/stylist/request/req_missing', '/product/no-such-product', '/go/offer_missing']) {
+      await expectNotFound('R4', s, route, '#/stylist', 'Back to client requests');
+    }
+    await s.locator('main section.state a', { hasText: 'Back to client requests' }).click();
+    await landed(s, /^#\/stylist$/);
+    assert.equal(await h1(s), 'Client requests');
+    await s.close();
+    await context.close();
+  });
+
+  await check('S1', 'Storage blocked: Welcome and Collection say nothing is kept, and a reload proves it', async () => {
+    // With storage working there is no warning.
+    const fine = await openContext();
+    const f = await openPage(fine);
+    assert.equal(await f.locator('[data-memory-storage]').count(), 0, 'no warning on Welcome when storage works');
+    await signUp(f, 'Kept Kim');
+    await go(f, '/collection');
+    assert.equal(await f.locator('[data-memory-storage]').count(), 0, 'no warning on Collection when storage works');
+    await f.close();
+    await fine.close();
+
+    const blocked = await openContext();
+    // The browser refuses IndexedDB, as some privacy settings and embedded views do.
+    await blocked.addInitScript(() => {
+      IDBFactory.prototype.open = () => {
+        throw new DOMException('The user denied permission to access the database.', 'SecurityError');
+      };
+    });
+    const m = await openPage(blocked);
+    assert.equal(await m.evaluate(async () => (await import('./js/client.js')).storageKind()), 'memory');
+    const warning = (page) => page.locator('main [data-memory-storage]');
+    assert.equal(await warning(m).count(), 1, 'Welcome warns');
+    assert.match(await warning(m).innerText(), /This browser isn't keeping your data/);
+    assert.ok(!(await mainText(m)).includes('Your items and photos are kept in this browser'), "Welcome doesn't claim items are kept");
+    await shot(m, 'storage-blocked-welcome');
+    await signUp(m, 'Memory Max');
+    const id = await addItem(m, { category: 'clothing', brand: 'Uniqlo', name: 'Memory tee', color: 'White' });
+    await go(m, '/collection');
+    assert.equal(await warning(m).count(), 1, 'Collection warns');
+    assert.ok((await tiles(m)).some((t) => t.includes('Memory tee')), 'adding still works from memory');
+    await fitsScreen(m, 'collection with the storage warning');
+    await shot(m, 'storage-blocked-collection');
+    await go(m, '/profile');
+    assert.ok((await mainText(m)).includes('nothing is kept after you reload or close the tab'), 'Profile says the same');
+    await reload(m);
+    note('S1', `after reload: ${hash(m)}`);
+    assert.match(hash(m), /^#\/welcome/, 'the sign-in is gone after a reload, as warned');
+    await signUp(m, 'Memory Max');
+    assert.equal((await apiError(m, 'getOwned', { itemId: id }))?.code, 'not_found', 'the item is gone after a reload, as warned');
+    await m.close();
+    await blocked.close();
+  });
 
   // ======================= Desktop, dark theme: create and read =======================
   const desk = await openContext({ viewport: DESKTOP, theme: 'dark' });

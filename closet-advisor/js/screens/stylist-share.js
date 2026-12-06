@@ -4,7 +4,8 @@ import { html } from '../lib/html.js';
 import { icon } from '../lib/icons.js';
 import * as fmt from '../lib/format.js';
 import { idempotencyKey } from '../lib/ids.js';
-import { backHead, emptyState, notice, field, thumb, productTile } from '../ui/components.js';
+import { backHead, emptyState, notice, field, thumb, productTile, notFoundPage } from '../ui/components.js';
+import { nullIfNotFound } from '../ui/screen-kit.js';
 import { confirmDialog, toast, toastError, withBusy, showFieldErrors } from '../lib/ui.js';
 
 const ACCESS_COPY = { live: 'Shared', revoked: 'Access revoked', ended: 'Assignment ended' };
@@ -92,7 +93,20 @@ export default [
     tab: 'profile',
     roles: ['user'],
     async render(ctx) {
-      const [data, audit] = await Promise.all([ctx.api.getStylistRequest({ requestId: ctx.params.id }), ctx.api.getAuditLog({ requestId: ctx.params.id })]);
+      const [data, audit] = await Promise.all([
+        nullIfNotFound(ctx.api.getStylistRequest({ requestId: ctx.params.id })),
+        nullIfNotFound(ctx.api.getAuditLog({ requestId: ctx.params.id })),
+      ]);
+      if (!data || !audit) {
+        return notFoundPage({
+          title: 'Request not found',
+          heading: "This stylist request isn't here",
+          body: 'The link may be mistyped, or the request was made in another browser.',
+          back: '#/profile/stylist',
+          backLabel: 'Back to Stylist',
+          iconName: 'stylist',
+        });
+      }
       const { request, items, recs } = data;
       ctx.requestId = request.id;
       return html`<div class="stack stack-lg">

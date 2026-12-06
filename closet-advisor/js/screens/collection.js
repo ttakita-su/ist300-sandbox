@@ -19,12 +19,16 @@ import {
   segmented,
   swatches,
   field,
+  notFoundPage,
+  memoryStorageNotice,
 } from '../ui/components.js';
 import { ownedDetailsFields, readOwnedDetails, bindUsualSize, profileSizeFor, customItemFields, changedCustomItem } from '../ui/item-forms.js';
 import { openCatalogPicker } from '../ui/catalog-picker.js';
 import { webSnapshot } from '../ui/web-product.js';
 import { pill } from '../ui/screen-kit.js';
 import { confirmDialog, toast, toastError, withBusy, showFieldErrors } from '../lib/ui.js';
+import { storageKind } from '../client.js';
+import { tooLongFields } from '../ui/limits.js';
 
 const DISPLAY_LABEL = { catalog: 'Catalog image', original: 'Your photo', cleaned: 'Cleaned up', web: 'Store image' };
 const SORTS = [
@@ -109,14 +113,14 @@ async function findItem(ctx) {
 }
 
 function itemNotFoundState() {
-  return html`<div class="stack stack-lg">
-    ${backHead({ title: 'Item not found', back: '#/collection' })}
-    ${emptyState({
-      title: "This item isn't here",
-      body: 'It may have been deleted, or it was saved in another browser.',
-      actions: html`<a class="btn btn-primary" href="#/collection">Back to collection</a>`,
-    })}
-  </div>`;
+  return notFoundPage({
+    title: 'Item not found',
+    heading: "This item isn't here",
+    body: 'It may have been deleted, or it was saved in another browser.',
+    back: '#/collection',
+    backLabel: 'Back to collection',
+    iconName: 'hanger',
+  });
 }
 
 export default [
@@ -142,6 +146,7 @@ export default [
           title: 'Collection',
           lede: data.collectionTotal ? `${fmt.plural(data.collectionTotal, 'item')} you own` : 'Everything you own, in one place.',
         })}
+        ${storageKind() === 'memory' ? memoryStorageNotice() : ''}
         ${addWays()}
         ${data.collectionTotal || data.archivedCount
           ? html`<div class="stack stack-sm">
@@ -369,6 +374,12 @@ export default [
       const off = bindUsualSize(root);
       ctx.on('submit', '[data-edit]', async (event, form) => {
         event.preventDefault();
+        // The server would cut text past its limit without a word, so it is refused here first.
+        const tooLong = tooLongFields(form);
+        if (Object.keys(tooLong).length) {
+          showFieldErrors(form, { details: { fields: tooLong } });
+          return;
+        }
         await withBusy(form.querySelector('[type="submit"]'), async () => {
           try {
             const patch = { details: readOwnedDetails(form, item.category) };

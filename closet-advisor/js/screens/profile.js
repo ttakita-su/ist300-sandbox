@@ -41,7 +41,7 @@ export default [
             <button type="button" class="btn btn-secondary" data-signout>${icon('logout')}Sign out</button>
             ${me.demo ? html`<button type="button" class="btn btn-ghost" data-reset>${icon('refresh')}Reset demo data</button>` : ''}
           </div>
-          <p class="small muted">${storageKind() === 'memory' ? "This browser blocks site storage, so nothing is kept after you close the tab." : 'Your items and photos are stored in this browser. A photo leaves it only when you search online stores with it.'}</p>
+          <p class="small muted">${storageKind() === 'memory' ? "This browser blocks site storage, so nothing is kept after you reload or close the tab." : 'Your items and photos are stored in this browser. A photo leaves it only when you search online stores with it.'}</p>
         </section>
       </div>`;
     },

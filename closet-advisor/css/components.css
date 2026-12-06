@@ -503,12 +503,16 @@ input:focus-visible + .chip {
   font-stretch: var(--condensed);
   letter-spacing: 0.02em;
   color: var(--ink-muted);
+  overflow-wrap: anywhere;
 }
 
+/* A long word with no spaces (a pasted code, a run of letters) breaks onto the next line
+   instead of running past the label's edge; two lines show, then an ellipsis. */
 .label-name {
   font-size: var(--text-md);
   font-weight: 680;
   line-height: 1.2;
+  overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;

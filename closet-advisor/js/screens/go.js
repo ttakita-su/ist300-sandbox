@@ -3,7 +3,8 @@
 import { html, safeUrl } from '../lib/html.js';
 import { icon } from '../lib/icons.js';
 import { idempotencyKey } from '../lib/ids.js';
-import { backHead, affiliateDisclosure, notice, demoNote } from '../ui/components.js';
+import { backHead, affiliateDisclosure, notice, demoNote, notFoundPage } from '../ui/components.js';
+import { shopSectionLink } from '../ui/screen-kit.js';
 
 // One key per interstitial, reused when the person retries the same offer.
 const keys = new Map();
@@ -11,7 +12,7 @@ const keys = new Map();
 export default [
   {
     path: '/go/:offerId',
-    title: 'Leaving Rotation',
+    title: (ctx) => (ctx.offerMissing ? 'Offer not found' : 'Leaving Rotation'),
     tab: null,
     roles: ['user', 'stylist'],
     async render(ctx) {
@@ -21,6 +22,16 @@ export default [
       try {
         click = await ctx.api.createClick({ offerId, idempotencyKey: keys.get(offerId) });
       } catch (error) {
+        if (error?.code === 'not_found') {
+          ctx.offerMissing = true;
+          return notFoundPage({
+            title: 'Offer not found',
+            heading: "This offer isn't here",
+            body: 'The link may be mistyped or out of date. Open the product again to see its current offers.',
+            ...shopSectionLink(ctx.session),
+            iconName: 'store',
+          });
+        }
         return html`<div class="stack stack-lg">
           ${backHead({ title: 'Leaving Rotation' })}
           ${notice({ tone: 'warn', title: error.code === 'unavailable' ? 'This listing is unavailable' : "Couldn't open this offer", body: error.message })}

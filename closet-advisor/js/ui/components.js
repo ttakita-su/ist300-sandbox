@@ -399,6 +399,31 @@ export function emptyState({ iconName = 'hanger', title, body, actions }) {
   </section>`;
 }
 
+/**
+ * A page for a link to something that isn't there: deleted, never this person's, or a typo in
+ * the address. It names what is missing and links back to its section, with no "Try again",
+ * since loading it again can't help.
+ * @param {{ title: string, heading: string, body?: string, back: string, backLabel: string, iconName?: string }} opts
+ */
+export function notFoundPage({ title, heading, body, back, backLabel, iconName = 'search' }) {
+  return html`<div class="stack stack-lg">
+    ${backHead({ title, back })}
+    ${emptyState({ iconName, title: heading, body, actions: html`<a class="btn btn-primary" href="${back}">${backLabel}</a>` })}
+  </div>`;
+}
+
+/**
+ * Warning for a browser that blocks site storage. The app then runs from memory (see
+ * client.storageKind()), so everything is lost on reload or when the tab closes.
+ */
+export function memoryStorageNotice() {
+  return html`<div data-memory-storage>${notice({
+    tone: 'warn',
+    title: "This browser isn't keeping your data",
+    body: 'It blocks site storage, so your items, photos and sign-in last only until you reload or close this tab.',
+  })}</div>`;
+}
+
 const ERROR_COPY = {
   not_found: ['Not found', "This item doesn't exist or isn't shared with you."],
   forbidden: ['Not available to your account', "Your account can't open this page."],
@@ -408,13 +433,29 @@ const ERROR_COPY = {
   not_implemented: ['Not built yet', 'This part of the prototype is still being put together.'],
 };
 
-export function errorState(error, { retry = true } = {}) {
+// Loading these again gives the same answer, so they get a way out instead of "Try again".
+const NO_RETRY = new Set(['not_found', 'forbidden']);
+
+/**
+ * The router's error page. "#/" sends a signed-in person to their own home screen (collection,
+ * stylist workspace or admin) and anyone else to sign in.
+ * @param {any} error ApiError-like { code, message }
+ * @param {{ retry?: boolean, back?: { href: string, label: string } }} [opts]
+ */
+export function errorState(error, { retry = true, back } = {}) {
   const [title, body] = ERROR_COPY[error?.code] ?? ['Something went wrong', null];
+  const final = NO_RETRY.has(error?.code);
+  const way = back ?? (final ? { href: '#/', label: 'Go to your home page' } : null);
   return html`<section class="state state-danger" role="alert">
     <span class="state-icon">${icon('warning')}</span>
     <h2>${title}</h2>
     <p>${body ?? error?.message ?? 'Try again.'}</p>
-    ${retry ? html`<div class="button-row"><button type="button" class="btn btn-secondary" data-router-retry>${icon('refresh')}Try again</button></div>` : ''}
+    ${(retry && !final) || way
+      ? html`<div class="button-row">
+          ${retry && !final ? html`<button type="button" class="btn btn-secondary" data-router-retry>${icon('refresh')}Try again</button>` : ''}
+          ${way ? html`<a class="btn btn-secondary" href="${way.href}">${way.label}</a>` : ''}
+        </div>`
+      : ''}
   </section>`;
 }
 

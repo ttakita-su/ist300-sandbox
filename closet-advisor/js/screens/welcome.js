@@ -2,10 +2,11 @@
 // onboarding first (the router doesn't do that itself).
 import { html } from '../lib/html.js';
 import { icon } from '../lib/icons.js';
-import { setSession } from '../client.js';
+import { setSession, storageKind } from '../client.js';
 import { HOME_FOR_ROLE } from '../data/schema.js';
-import { field, demoNote, notice } from '../ui/components.js';
+import { field, demoNote, notice, memoryStorageNotice } from '../ui/components.js';
 import { pill } from '../ui/screen-kit.js';
+import { TEXT_LIMITS } from '../ui/limits.js';
 import { formData, showFieldErrors, toastError, withBusy } from '../lib/ui.js';
 
 const ROLE_WORD = { user: 'Shopper', stylist: 'Stylist', admin: 'Admin' };
@@ -33,6 +34,8 @@ export default [
     async render(ctx) {
       const accounts = await ctx.api.listDemoAccounts({});
       const mode = ctx.query.mode === 'signup' ? 'signup' : 'signin';
+      // Site storage blocked: the app runs from memory, so don't say items are kept.
+      const memory = storageKind() === 'memory';
       return html`<div class="stack stack-lg">
         <header class="screen-head">
           <div>
@@ -40,7 +43,8 @@ export default [
             <p class="lede">Photograph what you own, find what goes with it, and compare offers before you buy.</p>
           </div>
         </header>
-        ${notice({ tone: 'info', title: 'This is a prototype', body: "Your items and photos are kept in this browser. The catalog's brands, retailers and prices are fictional demo data. Real products can be looked up online while Rotation's local server is running." })}
+        ${memory ? memoryStorageNotice() : ''}
+        ${notice({ tone: 'info', title: 'This is a prototype', body: `${memory ? '' : 'Your items and photos are kept in this browser. '}The catalog's brands, retailers and prices are fictional demo data. Real products can be looked up online while Rotation's local server is running.` })}
 
         <section class="stack">
           <h2>Try a demo account</h2>
@@ -60,7 +64,7 @@ export default [
           </nav>
           ${mode === 'signup'
             ? html`<form class="form-grid" data-signup novalidate>
-                ${field({ label: 'Name', name: 'displayName', required: true, attrs: 'autocomplete="name"' })}
+                ${field({ label: 'Name', name: 'displayName', required: true, attrs: `maxlength="${TEXT_LIMITS.displayName}" autocomplete="name"` })}
                 ${field({ label: 'Email', name: 'email', type: 'email', required: true, attrs: 'autocomplete="email"' })}
                 ${field({ label: 'Password', name: 'password', type: 'password', required: true, attrs: 'autocomplete="new-password"', hint: 'At least 8 characters.' })}
                 <button type="submit" class="btn btn-primary btn-block">Create account</button>

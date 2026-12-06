@@ -8,7 +8,8 @@ import * as fmt from '../lib/format.js';
 import { idempotencyKey } from '../lib/ids.js';
 import { CATEGORIES, CATEGORY_SINGULAR } from '../data/schema.js';
 import { renderLabel } from '../engine/samples.js';
-import { backHead, media, label, evidenceList, notice, thumb, field, selectField, demoNote } from '../ui/components.js';
+import { backHead, media, label, evidenceList, notice, thumb, field, selectField, demoNote, notFoundPage } from '../ui/components.js';
+import { nullIfNotFound } from '../ui/screen-kit.js';
 import { createWithDuplicateCheck, readOwnedDetails, readWish, customItemFields, readCustomItem } from '../ui/item-forms.js';
 import { openCatalogPicker } from '../ui/catalog-picker.js';
 import { IMAGE_NOT_KEPT, bindRemoteImages, keepStoreImage, loadStorePage, openWebSheet, photoEngineCopy, searchPhotoWithProgress, webResultLists } from '../ui/web-product.js';
@@ -224,12 +225,22 @@ function doneView(job, engine) {
 export default [
   {
     path: '/match/:jobId',
-    title: 'Matching',
+    title: (ctx) => (ctx.job === null ? 'Match not found' : 'Matching'),
     tab: null,
     roles: ['user'],
     async render(ctx) {
-      const job = await ctx.api.getMatchJob({ jobId: ctx.params.jobId });
+      const job = await nullIfNotFound(ctx.api.getMatchJob({ jobId: ctx.params.jobId }));
       ctx.job = job;
+      if (!job) {
+        return notFoundPage({
+          title: 'Match not found',
+          heading: "This photo match isn't here",
+          body: 'The link may be mistyped, or the match was made in another browser or before the demo was reset.',
+          back: '#/add',
+          backLabel: 'Back to Add item',
+          iconName: 'camera',
+        });
+      }
       // The usual size, for the save form of an online store result.
       const settled = !RUNNING.includes(job.status) && job.status !== 'confirmed';
       ctx.profile = settled ? await ctx.api.getProfile({}) : null;
@@ -272,6 +283,7 @@ export default [
     },
     mount(root, ctx) {
       const job = ctx.job;
+      if (!job) return;
       let timer = null;
       if (RUNNING.includes(job.status)) {
         const poll = async () => {

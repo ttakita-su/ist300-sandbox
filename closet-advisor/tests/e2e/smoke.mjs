@@ -1,5 +1,7 @@
 // Loads every route in a phone-sized Chromium as each demo role and fails on console errors,
-// uncaught exceptions or failed requests. Screenshots go to the directory given as argv[2].
+// uncaught exceptions or failed requests. Links to records that don't exist are included: their
+// screens show a not-found page themselves, so the router never logs them as errors.
+// Screenshots go to the directory given as argv[2].
 // Usage: node tests/e2e/smoke.mjs [screenshotDir]
 import { chromium } from 'playwright';
 import { mkdir } from 'node:fs/promises';
@@ -7,8 +9,8 @@ import { startServer } from '../serve.mjs';
 
 const shotDir = process.argv[2] ?? null;
 const ROUTES = {
-  usr_demo_alex: ['/discover', '/collection', '/wishlist', '/profile', '/add', '/add/photo', '/add/search', '/add/manual', '/add/link', '/add/web', '/add/web?q=court%20classic', '/outfits', '/outfits/new', '/profile/preferences', '/profile/feedback', '/profile/privacy', '/profile/stylist', '/wishlist/compare', '/product/kestrel-runner-2', '/recs?mode=matching'],
-  usr_demo_jordan: ['/stylist'],
+  usr_demo_alex: ['/discover', '/collection', '/wishlist', '/profile', '/add', '/add/photo', '/add/search', '/add/manual', '/add/link', '/add/web', '/add/web?q=court%20classic', '/outfits', '/outfits/new', '/profile/preferences', '/profile/feedback', '/profile/privacy', '/profile/stylist', '/wishlist/compare', '/product/kestrel-runner-2', '/recs?mode=matching', '/go/offer-nl-48213', '/wishlist/doesnotexist', '/product/doesnotexist', '/match/doesnotexist', '/go/doesnotexist', '/profile/stylist/doesnotexist'],
+  usr_demo_jordan: ['/stylist', '/stylist/request/doesnotexist'],
   usr_demo_morgan: ['/admin'],
 };
 

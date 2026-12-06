@@ -5,7 +5,7 @@ import { icon } from '../lib/icons.js';
 import * as fmt from '../lib/format.js';
 import { idempotencyKey } from '../lib/ids.js';
 import { CATEGORY_LABEL, OUTFIT_LIMITS } from '../data/schema.js';
-import { screenHead, backHead, itemTile, thumb, notice, emptyState, facts, field } from '../ui/components.js';
+import { screenHead, backHead, itemTile, thumb, notice, emptyState, facts, field, notFoundPage } from '../ui/components.js';
 import { confirmDialog, toast, toastError, withBusy, showFieldErrors } from '../lib/ui.js';
 import { href as routeHref } from '../lib/router.js';
 import { outfitPart } from '../engine/recommend.js';
@@ -120,15 +120,14 @@ function needItemsState(count) {
 }
 
 function notFoundState() {
-  return html`<div class="stack stack-lg">
-    ${backHead({ title: 'Outfit not found', back: '#/outfits' })}
-    ${emptyState({
-      iconName: 'layers',
-      title: "This outfit isn't here",
-      body: 'It may have been deleted, or it was saved in another browser.',
-      actions: html`<a class="btn btn-primary" href="#/outfits">Back to outfits</a>`,
-    })}
-  </div>`;
+  return notFoundPage({
+    title: 'Outfit not found',
+    heading: "This outfit isn't here",
+    body: 'It may have been deleted, or it was saved in another browser.',
+    back: '#/outfits',
+    backLabel: 'Back to outfits',
+    iconName: 'layers',
+  });
 }
 
 /** Loads an outfit for a screen, or null when it doesn't exist (or isn't the person's). */

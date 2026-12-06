@@ -4,8 +4,9 @@ import { icon } from '../lib/icons.js';
 import * as fmt from '../lib/format.js';
 import { idempotencyKey } from '../lib/ids.js';
 import { OFFER_CONDITION_LABEL } from '../data/schema.js';
-import { backHead, media, label, facts, swatches, offerCard, affiliateDisclosure, notice, demoNote, thumb } from '../ui/components.js';
+import { backHead, media, label, facts, swatches, offerCard, affiliateDisclosure, notice, demoNote, thumb, notFoundPage } from '../ui/components.js';
 import { wishFields, readWish, bindWishFields, bindUsualSize, ownedDetailsFields, readOwnedDetails, profileSizeFor, createWithDuplicateCheck } from '../ui/item-forms.js';
+import { nullIfNotFound, shopSectionLink } from '../ui/screen-kit.js';
 import { openSheet, toast, toastError, withBusy, showFieldErrors } from '../lib/ui.js';
 
 const CONDITIONS = [
@@ -26,7 +27,18 @@ export default [
     tab: 'discover',
     roles: ['user', 'stylist'],
     async render(ctx) {
-      const { product, variants } = await ctx.api.getProduct({ productId: ctx.params.id });
+      const found = await nullIfNotFound(ctx.api.getProduct({ productId: ctx.params.id }));
+      if (!found) {
+        ctx.productTitle = 'Product not found';
+        return notFoundPage({
+          title: 'Product not found',
+          heading: "This product isn't in the catalog",
+          body: 'The link may be mistyped or out of date. The demo catalog has a fixed set of fictional products.',
+          ...shopSectionLink(ctx.session),
+          iconName: 'tag',
+        });
+      }
+      const { product, variants } = found;
       const variant = variants.find((v) => v.id === ctx.query.variant) ?? variants[0];
       const condition = ctx.query.condition === 'new_or_used' ? 'new_or_used' : 'new_only';
       const isUser = ctx.session?.role === 'user';
@@ -134,6 +146,7 @@ export default [
       </div>`;
     },
     mount(root, ctx) {
+      if (!ctx.product) return;
       const offs = [bindWishFields(root), bindUsualSize(root)];
       ctx.on('change', '[data-offer-filters] select', (event, select) => {
         const form = select.form;

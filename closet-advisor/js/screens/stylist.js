@@ -4,8 +4,9 @@ import { icon } from '../lib/icons.js';
 import * as fmt from '../lib/format.js';
 import { idempotencyKey } from '../lib/ids.js';
 import { signOut } from '../client.js';
-import { screenHead, backHead, emptyState, field, thumb, media, label, productTile, demoNote } from '../ui/components.js';
+import { screenHead, backHead, emptyState, field, thumb, media, label, productTile, demoNote, notFoundPage } from '../ui/components.js';
 import { openCatalogPicker } from '../ui/catalog-picker.js';
+import { nullIfNotFound } from '../ui/screen-kit.js';
 import { toast, toastError, withBusy, showFieldErrors } from '../lib/ui.js';
 
 function signOutButton() {
@@ -63,7 +64,18 @@ export default [
     tab: null,
     roles: ['stylist'],
     async render(ctx) {
-      const { request, items, recs } = await ctx.api.getStylistRequest({ requestId: ctx.params.id });
+      const found = await nullIfNotFound(ctx.api.getStylistRequest({ requestId: ctx.params.id }));
+      if (!found) {
+        return notFoundPage({
+          title: 'Request not found',
+          heading: "This request isn't available",
+          body: "The client may have revoked it, or it isn't shared with you.",
+          back: '#/stylist',
+          backLabel: 'Back to client requests',
+          iconName: 'stylist',
+        });
+      }
+      const { request, items, recs } = found;
       ctx.requestId = request.id;
       return html`<div class="stack stack-lg">
         ${backHead({ title: request.client?.displayName ?? 'Client request', back: '#/stylist' })}
@@ -103,6 +115,7 @@ export default [
       </div>`;
     },
     mount(root, ctx) {
+      if (!ctx.requestId) return;
       const picks = [];
       const key = idempotencyKey();
       const host = root.querySelector('[data-pick-list]');

@@ -20,6 +20,7 @@ import {
   availabilityBadge,
   relatedChips,
   demoNote,
+  notFoundPage,
 } from '../ui/components.js';
 import {
   wishFields,
@@ -32,7 +33,7 @@ import {
   createWithDuplicateCheck,
 } from '../ui/item-forms.js';
 import { webSnapshot } from '../ui/web-product.js';
-import { pill } from '../ui/screen-kit.js';
+import { pill, nullIfNotFound } from '../ui/screen-kit.js';
 import { confirmDialog, openSheet, toast, toastError, withBusy, showFieldErrors } from '../lib/ui.js';
 
 const BUDGET_COPY = {
@@ -153,10 +154,21 @@ export default [
     roles: ['user'],
     async render(ctx) {
       const [item, profile, owned] = await Promise.all([
-        ctx.api.getWishlistItem({ itemId: ctx.params.id }),
+        nullIfNotFound(ctx.api.getWishlistItem({ itemId: ctx.params.id })),
         ctx.api.getProfile({}),
         ctx.api.listOwned({}),
       ]);
+      if (!item) {
+        ctx.itemTitle = 'Item not found';
+        return notFoundPage({
+          title: 'Item not found',
+          heading: "This item isn't on your wishlist",
+          body: 'It may have been removed, or it was saved in another browser.',
+          back: '#/wishlist',
+          backLabel: 'Back to wishlist',
+          iconName: 'heart',
+        });
+      }
       let sizing = null;
       if (item.productId) sizing = (await ctx.api.getProduct({ productId: item.productId })).product.sizing;
       const type = item.product?.type ?? item.custom?.type ?? undefined;
@@ -212,6 +224,7 @@ export default [
     },
     mount(root, ctx) {
       const item = ctx.item;
+      if (!item) return;
       const offs = [bindWishFields(root), bindUsualSize(root)];
       ctx.on('submit', '[data-wish-edit]', async (event, form) => {
         event.preventDefault();

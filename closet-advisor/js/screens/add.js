@@ -34,6 +34,7 @@ import {
 } from '../ui/web-product.js';
 import { hydratePhotos } from '../ui/hydrate.js';
 import { pill } from '../ui/screen-kit.js';
+import { TEXT_LIMITS, tooLongFields } from '../ui/limits.js';
 import { openSheet, toast, toastError, withBusy, showFieldErrors } from '../lib/ui.js';
 
 const destOf = (ctx) => (ctx.query.dest === 'wishlist' ? 'wishlist' : 'owned');
@@ -478,9 +479,9 @@ export default [
         </div>
         <form class="stack stack-lg" data-manual novalidate>
           <div class="form-grid two">
-            ${field({ label: 'Brand', name: 'custom.brand', value: q.brand ?? '', required: category !== 'clothing', optional: category === 'clothing' })}
-            ${field({ label: 'Name', name: 'custom.name', value: q.name ?? '', required: true, placeholder: 'Model or a short description' })}
-            ${field({ label: 'Color or version', name: 'custom.variantName', value: q.variantName ?? '', optional: true })}
+            ${field({ label: 'Brand', name: 'custom.brand', value: q.brand ?? '', required: category !== 'clothing', optional: category === 'clothing', attrs: `maxlength="${TEXT_LIMITS.brand}"` })}
+            ${field({ label: 'Name', name: 'custom.name', value: q.name ?? '', required: true, placeholder: 'Model or a short description', attrs: `maxlength="${TEXT_LIMITS.name}"` })}
+            ${field({ label: 'Color or version', name: 'custom.variantName', value: q.variantName ?? '', optional: true, attrs: `maxlength="${TEXT_LIMITS.variantName}"` })}
             ${selectField({ label: 'Type', name: 'custom.type', options: types.map((t) => ({ value: t, label: TYPE_LABEL[t] ?? fmt.humanize(t) })), value: type })}
           </div>
           ${chipGroup({ legend: 'Main colors', name: 'colors', options: PICKABLE_COLORS.map((c) => ({ value: c, label: colorLabel(c) })), selected: [] })}
@@ -524,6 +525,12 @@ export default [
           colors: [...form.querySelectorAll('input[name="colors"]:checked')].map((el) => el.value),
         };
         const base = { category, custom, source: 'manual', sourceUrl: ctx.query.sourceUrl || undefined };
+        // The server would cut text past its limit without a word, so it is refused here first.
+        const tooLong = tooLongFields(form);
+        if (Object.keys(tooLong).length) {
+          showFieldErrors(form, { details: { fields: tooLong } });
+          return;
+        }
         await withBusy(form.querySelector('[type="submit"]'), async () => {
           try {
             done(ctx, dest, await saveItem(ctx, dest, form, base, key));

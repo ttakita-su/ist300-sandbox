@@ -6,6 +6,34 @@ import { idempotencyKey } from '../lib/ids.js';
 import { toast, toastError, withBusy } from '../lib/ui.js';
 import { createWithDuplicateCheck } from './item-forms.js';
 
+/**
+ * Waits for an API call that loads one record. Resolves to null when the record isn't there
+ * (not_found), so the screen can show its own not-found page; any other error still throws.
+ * @template T
+ * @param {Promise<T>} promise
+ * @returns {Promise<T|null>}
+ */
+export async function nullIfNotFound(promise) {
+  try {
+    return await promise;
+  } catch (error) {
+    if (error?.code === 'not_found') return null;
+    throw error;
+  }
+}
+
+/**
+ * Where a missing product or offer leads back to: Discover for a shopper, the client requests
+ * for a stylist (a stylist reaches products only through a client's request).
+ * @param {{ role?: string }|null} session
+ * @returns {{ back: string, backLabel: string }}
+ */
+export function shopSectionLink(session) {
+  return session?.role === 'stylist'
+    ? { back: '#/stylist', backLabel: 'Back to client requests' }
+    : { back: '#/discover', backLabel: 'Back to Discover' };
+}
+
 /** A chip-styled link that marks the current choice. */
 export function pill(href, text, on, count) {
   return html`<a class="${cx('chip', on && 'is-selected')}" href="${href}" ${on ? html`aria-current="true"` : ''}>${text}${count != null ? html` <span class="count">${count}</span>` : ''}</a>`;
