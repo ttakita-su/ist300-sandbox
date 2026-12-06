@@ -37,10 +37,21 @@ owner-only row-level security (never visible to stylists or admins), a check tha
 belongs to the same person, removal of an item id when that item is deleted, and a unique index
 on the owner plus the normalized name, which the prototype checks only on a best-effort basis.
 
+**Not covered: Rotation Lite.** Rotation Lite (`lite/`, added 2026-12-01) has no accounts and
+keeps its items and outfits in its own browser database (ARCHITECTURE.md 2.2). Nothing here
+stores it, and its item shape (a name, a kind, a color, an optional store link) differs from the
+full app's. Decide whether a production Lite needs a server at all before adding tables for it.
+
+**Environment.** The variables a production build on these migrations would need (Supabase
+URLs and keys, storage bucket names, signed-URL lifetime) are listed in
+[`docs/production.env.example`](../docs/production.env.example), which moved there from
+`closet-advisor/.env.example` on 2026-12-05. The prototype never reads it.
+
 ## How these were checked
 
 **The migrations parse, but they have not been run against a Supabase project or any
-Postgres 15 or 17 server.** What was done, in a scratch directory outside the repo:
+Postgres 15 or 17 server.** What was done, in a scratch directory outside the repo (the scripts
+and the 46 tests below are not in this repository, so they can't be rerun from it):
 
 - **Parsed with the real PostgreSQL parser** (`libpg-query` 18.1.5, the PostgreSQL 18 grammar):
   all 522 statements in `0001_init.sql` and 12 in `0002_storage.sql`, plus all 38 function

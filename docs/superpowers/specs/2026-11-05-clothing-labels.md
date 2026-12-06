@@ -1,5 +1,19 @@
 # Photo product search with manual labeling
 
+> **Superseded in part (note added 2026-12-05).** This spec is kept as the record of what was
+> decided on 2026-11-05. The flow it describes (photo, then online search, then confirm, with
+> **Label it myself**) is still how Rotation works, but two requirements below no longer hold:
+> the photo no longer goes only to Microsoft Bing, and Anthropic and new API keys were introduced
+> after all. Bing's photo upload began requiring browser verification the same day, so photo
+> search moved to engines that look at the photo: Claude or a local Ollama model naming the item
+> (2026-11-19), Google Cloud Vision reverse image search (2026-11-30), Google and Claude together
+> (2026-12-01), and Rotation Lite's exact-match mode (2026-12-03). Claude Haiku also writes
+> Rotation Lite's outfit ideas (2026-12-03). For current behavior read
+> [closet-advisor/README.md](../../../closet-advisor/README.md) and
+> [closet-advisor/ARCHITECTURE.md](../../../closet-advisor/ARCHITECTURE.md) section 2.1.
+> Decision records for these changes, with their reasons, belong in
+> [docs/decisions/](../../decisions/).
+
 This supersedes the earlier AI attribute-tagging proposal following the user's review on 2026-11-05.
 
 ## User's requested flow

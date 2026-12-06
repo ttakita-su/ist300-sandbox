@@ -5,16 +5,19 @@ published, and which image and data terms matter. All sources were checked on **
 unless a row says otherwise. Prices are list prices in USD and change often; re-check before
 committing to any of them.
 
-**Nothing below is confirmed for this project.** No accounts, applications, approvals, keys or
-contracts exist yet. Every "Access" line is something still to obtain.
+**Nothing below is confirmed for the production build.** No business accounts, applications,
+approvals or contracts exist yet. Every "Access" line is something still to obtain.
 
 The exceptions are the prototype's local server (`npm start`, `backend/`), which reads Bing's
 public pages and stores' product pages for an educational demo (see
 [Bing visual search, web search and Shopping](#bing-visual-search-web-search-and-shopping)), and
-its photo search, which uses the Anthropic API with the person's own key when one is in `.env`
-(see [Anthropic Claude](#anthropic-claude)), or a free vision model in Ollama on the same computer
-(see [Ollama, local vision model](#ollama-local-vision-model)). It has no account, key or
-agreement with Microsoft or any store.
+its Rotation AI features, which use whichever keys the person running it puts in `.env`: photo
+search with Google Cloud Vision's web detection (see
+[Google Cloud Vision API](#google-cloud-vision-api-ocr-and-detection)), with the Anthropic API
+(see [Anthropic Claude](#anthropic-claude)), with both together, or with a free vision model in
+Ollama on the same computer (see [Ollama, local vision model](#ollama-local-vision-model)); and
+Rotation Lite's outfit ideas with the Anthropic API. It has no account, key or agreement with
+Microsoft or any store. (Note added 2026-12-05.)
 
 Related notes from the rest of the team: StockX and GOAT link handling in
 [marketplaces.md](marketplaces.md), affiliate links and conversion reporting in
@@ -31,8 +34,8 @@ Related notes from the rest of the team: StockX and GOAT link handling in
 | [Gemini Enterprise Agent Platform embeddings](#gemini-enterprise-agent-platform-multimodal-embeddings) (formerly Vertex AI) | Image embeddings for retrieval | Not started | $0.0001 per image (`multimodalembedding@001`) | Default for Milestone 1 |
 | [Amazon Bedrock embeddings](#amazon-bedrock-multimodal-embeddings) | Alternative image embeddings | Not started | $0.00006 per image | Alternative |
 | [Azure Vision multimodal embeddings](#azure-vision-multimodal-embeddings) | Alternative image embeddings | Not started | $0.10 per 1,000 images | Alternative |
-| [Anthropic Claude](#anthropic-claude) | Rerank and verify candidates, read labels, parse requests; in the prototype, name the item in a photo | Prototype photo search uses it with the person's own key (2026-11-05); production work not started | $4 / $20 per million tokens (Opus 5.5) | Core |
-| [Ollama, local vision model](#ollama-local-vision-model) | In the prototype, name the item in a photo on the person's own computer | Prototype photo search uses it when `OLLAMA_PHOTO_MODEL` is set (2026-11-12) | Free; runs on the person's computer | Prototype only; free fallback to Claude |
+| [Anthropic Claude](#anthropic-claude) | Rerank and verify candidates, read labels, parse requests; in the prototype, name the item in a photo and suggest outfits (Rotation Lite) | Prototype photo search uses it with the person's own key (2026-11-05); Rotation Lite's outfit ideas use Claude Haiku 5.5 (2026-12-03); production work not started | $4 / $20 per million tokens (Opus 5.5) | Core |
+| [Ollama, local vision model](#ollama-local-vision-model) | In the prototype, name the item in a photo on the person's own computer | Prototype photo search uses it when `OLLAMA_PHOTO_MODEL` is set and neither the Google nor the Anthropic key is (2026-11-12) | Free; runs on the person's computer | Prototype only; free fallback to Claude |
 | [Rakuten Advertising](#rakuten-advertising) | Product feeds, affiliate links | Not applied | No publisher fee found | Apply |
 | [CJ](#cj) | Product feeds, affiliate links | Not applied | No publisher fee found | Apply |
 | [Impact](#impact) | Product feeds, affiliate links (StockX, GOAT) | Not applied | No fee shown at sign-up | Apply |
@@ -100,11 +103,14 @@ they couldn't back a catalog identity or a displayed image even if the terms all
 a plain upload to Lens got only Google's "enable JavaScript" page with no results, and a
 headless-browser attempt was sent to Google's `/sorry/index` "unusual traffic" page (HTTP 429).
 Google blocks automated Lens and Search use from this prototype, so the local server never
-contacts Google. Getting past that would mean evading a block, which the prototype doesn't do.
+requests Lens or Search pages. Getting past that would mean evading a block, which the
+prototype doesn't do. The one Google service it calls is the documented, keyed Cloud Vision API
+(web detection), and only when `GOOGLE_VISION_API_KEY` is set (see
+[Google Cloud Vision API](#google-cloud-vision-api-ocr-and-detection)).
 
 **Fallback.** Rotation identifies items against its own licensed catalog. For the prototype's
-"search online stores with this photo", the local server uses Bing visual search instead (next
-section).
+"search online stores with this photo", the local server uses Cloud Vision web detection, a
+model that names the item for a Bing search, or Bing visual search (next section).
 
 Sources: [Google developer forum](https://discuss.google.dev/t/difference-google-lens-vs-google-cloud-vision-api/193387),
 [Google Terms of Service](https://policies.google.com/terms),
@@ -117,10 +123,12 @@ Sources: [Google developer forum](https://discuss.google.dev/t/difference-google
 the prototype expects. `POST /api/lens` therefore returned `unavailable` before the generated
 test image was sent to Bing. The adapter recognizes this as `browser_verification` and the UI
 offers Bing's own image-search page and manual labeling. It does not compute or bypass that
-verification. Photo search now names the item with Claude when the server has an Anthropic key
-([Anthropic Claude](#anthropic-claude)), or with a local model in Ollama
-([Ollama, local vision model](#ollama-local-vision-model)), and only then uses Bing, for the text
-searches below; Bing visual search is the fallback with neither. A live check on 2026-11-12
+verification. Photo search now looks at the photo with Google Cloud Vision web detection
+([Google Cloud Vision API](#google-cloud-vision-api-ocr-and-detection)), names the item with
+Claude ([Anthropic Claude](#anthropic-claude)), does both when both keys are set, or names it
+with a local model in Ollama ([Ollama, local vision model](#ollama-local-vision-model)), and only
+then uses Bing, for the text searches below; Bing visual search is the fallback with none of
+them. A live check on 2026-11-12
 found the same `data-kblobpowmode` page. The 2026-10-15 results below are historical;
 fixture success does not establish current live photo-search availability.
 
@@ -128,7 +136,7 @@ fixture success does not establish current live photo-search availability.
 upstream in `backend/net.mjs`) reads three kinds of Bing pages. There is no API key and no
 agreement with Microsoft; these are the same public pages a browser gets, fetched with the
 honest User-Agent `Mozilla/5.0 (compatible; RotationLookup/0.1; educational prototype)`. Google
-is never contacted.
+Lens and Google Search are never contacted (Cloud Vision is the one exception, above).
 
 | Use | Requests | What is read |
 | --- | --- | --- |
@@ -189,6 +197,18 @@ metadata. The text read becomes evidence with source `ocr`; it never sets size o
 
 **Fallback.** Claude reads the label in the same call that reranks candidates, or the person
 types the code (source `user_entered`).
+
+**What the prototype does with it (since 2026-11-30).** With `GOOGLE_VISION_API_KEY` set, the
+local server (`backend/google-vision.mjs`) sends the 768 px photo to
+`https://vision.googleapis.com/v1/images:annotate` with `WEB_DETECTION`, the key in the
+`x-goog-api-key` header, only after the person presses the search button. Google's best guess
+becomes words for a Bing Shopping search, and its pages with matching images lead the results;
+Rotation Lite's exact mode shows only those pages, with their pictures. With an Anthropic key
+too, Claude names the item from the same photo at the same time (`backend/combined-vision.mjs`).
+The server sends at most 60 photos an hour by default (`ROTATION_PHOTOS_PER_HOUR`). As noted
+above, these pages are web results, not catalog facts: the person picks one and checks it, and
+a match's picture is kept only when the person chooses to, as with any store image. The tests
+use a fake `fetch`; accuracy on real photos has not been measured.
 
 Sources: [Cloud Vision pricing](https://cloud.google.com/vision/pricing).
 
@@ -294,8 +314,17 @@ answer only becomes words for Bing's search box and a suggested name; the person
 listing and checks it, and the saved item stays a custom item with manual identity. Our own
 estimate is about one US cent or less per photo at Opus 5.5 list prices (roughly 1,000 input
 tokens for the image and instructions, a few hundred output tokens); this hasn't been measured on
-a live key yet. The server caps it at 60 photos an hour and caches each photo's answer for 15
-minutes. Tested with a fake SDK only: no live request was made while building it.
+a live key yet. The server caps it at 60 photos an hour by default (`ROTATION_PHOTOS_PER_HOUR`)
+and caches each photo's answer for 15 minutes. Tested with a fake SDK only: no live request was
+made while building it. With a Google key too, Claude names the item while Google's web
+detection finds matching pages (2026-12-01).
+
+**Rotation AI outfits (since 2026-12-03).** Rotation Lite's **Make outfits for me**
+(`backend/claude-outfits.mjs`, `POST /api/outfits`) sends each item's id, name, kind and color,
+never photos, to `claude-haiku-5-5` (or `ANTHROPIC_OUTFIT_MODEL`) with a JSON-schema answer, only
+when the person presses the button; every outfit is checked against the items sent. At most 60
+requests an hour by default (`ROTATION_OUTFITS_PER_HOUR`). Tested with a fake SDK. The pricing
+table below predates Claude Haiku 5.5; check the current pricing page.
 
 **Models and cost as published** (Anthropic API, per million tokens; from Anthropic's current
 model reference, pricing cached 2026-09-25):
@@ -342,8 +371,9 @@ Sources: [vision guide](https://platform.claude.com/docs/en/build-with-claude/vi
 on `http://127.0.0.1:11434`. It is free, needs no account or key, and keeps the photo on that
 computer.
 
-**What the prototype does with it (since 2026-11-12).** With `OLLAMA_PHOTO_MODEL` set and no
-Anthropic key, the local server (`backend/local-vision.mjs`) sends the 768 px photo to Ollama's
+**What the prototype does with it (since 2026-11-12).** With `OLLAMA_PHOTO_MODEL` set and
+neither an Anthropic nor a Google key, the local server (`backend/local-vision.mjs`) sends the
+768 px photo to Ollama's
 `POST /api/chat` with the same instructions and JSON schema as Claude (in Ollama's `format`),
 `stream: false` and temperature 0, then searches Bing for the name it gives, as with Claude. Only
 that name leaves the computer.

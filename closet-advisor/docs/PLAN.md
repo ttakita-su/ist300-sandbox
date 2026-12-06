@@ -374,6 +374,30 @@ cashback would pay out.
 
 ## 8. What the prototype in this folder demonstrates, and what it fakes
 
+> **Note, 2026-12-05.** This section describes the prototype as of 2026-10-14 to 10-16 and is
+> kept as written. Since then the prototype has changed in ways that make some lines below out of
+> date (the plan for the production build in sections 1 to 7 is unchanged):
+>
+> - **AI services are now called, for photo search and outfit ideas only.** With keys in `.env`,
+>   the local server sends a photo the person chooses to send to Google Cloud Vision (reverse
+>   image search, from 2026-11-30), to Anthropic's Claude (names the item, from 2026-11-19), to
+>   both together (from 2026-12-01), or to a free vision model in Ollama on the same computer;
+>   Bing visual search is now only the fallback. Rotation Lite's outfit ideas send item ids,
+>   names, kinds and colors to Claude Haiku 5.5 (from 2026-12-03). Catalog matching still uses
+>   color and layout features with no AI model, and nothing here is the production design's
+>   Claude verification or image embeddings. Details: [providers.md](providers.md) and
+>   [ARCHITECTURE.md](../ARCHITECTURE.md) section 2.1.
+> - **Rotation Lite** (`lite/`, 2026-12-01): a second, simpler app with no account, kept in the
+>   browser, with adding by photo or online search and outfits. It is not covered by this plan
+>   or by `supabase/migrations/`. See [README.md](../README.md#rotation-lite).
+> - **Settings and hosting.** The prototype's environment template is `.env.example` at the
+>   repository root; this plan's variables moved to `docs/production.env.example`, which the
+>   prototype never reads. A `Dockerfile` can run the local server on Google Cloud Run; it is a
+>   class demo, not the production hosting in section 2.
+> - **Policy tests.** The 46 behavioral tests of `supabase/migrations/` mentioned below were run in
+>   a scratch directory outside the repository, so they can't be rerun from it
+>   ([supabase/README.md](../supabase/README.md)).
+
 The prototype is a static site that runs the whole journey in the browser
 ([ARCHITECTURE.md](../ARCHITECTURE.md)), plus an optional local Node server (`npm start`,
 [README.md](../README.md)) that looks up real products for a class demo. Its unit tests (`npm test`) and browser checks cover
@@ -418,6 +442,7 @@ the behaviors below.
   boundary but isn't a security boundary.
 - Accounts exist only in that browser; demo accounts sign in without a password.
 - No AI service is called: no Claude, no embeddings. Matching uses color and layout features.
+  (Out of date for photo search and outfit ideas; see the 2026-12-05 note above.)
 - No affiliate network is connected. Conversions appear only when an admin loads labeled demo
   data, and "last checked" times are simulated.
 - Provider failures are simulated with admin switches.

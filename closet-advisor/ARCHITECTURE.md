@@ -40,8 +40,10 @@ What is real in the prototype:
 - A synthetic evaluation (`npm run eval`, `docs/evaluation.md`) measures the matching pipeline.
 - **Live mode** (only with `npm start`): real product lookups. A pasted store link is read for
   its structured product data, typed words search Bing Shopping and Bing web results, and a photo
-  the person chooses to send goes to Claude, or to a vision model in Ollama on the server's own
-  computer, which names the item for a Bing search (Bing visual search when neither is set up).
+  the person chooses to send goes to Google Cloud Vision (a reverse image search for pages
+  showing the same item), to Claude, to both together, or to a vision model in Ollama on the
+  server's own computer; the name Claude or the local model gives (or Google's best guess) is
+  searched on Bing (Bing visual search when none of them is set up).
   What comes back is a draft the person
   confirms and saves as a custom item with a `WebSnapshot` (4.3); it never becomes a catalog
   identity, an offer or a recommendation. Without the server (GitHub Pages,
@@ -76,18 +78,28 @@ closet-advisor/
                           never cross-origin requests or ./api/)
   api/status.json         { "live": false }: what every static host serves; the local server
                           answers this path itself with { "live": true, ... }
-  backend/                the local server (Node 24, zero dependencies; section 2.1)
-    server.mjs            startAppServer(): static allowlist + /api; `npm start` runs it
-  lite/                   Rotation Lite, a separate small app (section 2.2)
+  Dockerfile              the server for Google Cloud Run (optional; README "Deployment")
+  .dockerignore, .gcloudignore   keep .env, tests, docs and node_modules out of the image/upload
+  backend/                the local server (Node 24 standard library plus @anthropic-ai/sdk,
+                          imported on first use; section 2.1)
+    server.mjs            startAppServer(): static allowlist + /api; `npm start` runs it;
+                          loadEnvFiles, photoVisionFrom, outfitGeneratorFrom, hourlyLimitFrom,
+                          publicAddress
     routes.mjs            /api handlers and request checks (POST, X-Rotation, Host, Origin)
     net.mjs               createUpstream(): the guarded outbound fetcher (SSRF checks, honest
                           User-Agent, per-host spacing, cache, block detection and cooldown)
     extract.mjs           extractProduct(html, url): structured product data from a store page
     bing.mjs              createBing(): Bing web search, Shopping and visual search parsers
+    google-vision.mjs     createGoogleVision(): reverse image search with Cloud Vision web
+                          detection (fetch, key in a header); googleVisionConfigFrom(env)
     claude-vision.mjs     createClaudeVision(): names the item in a photo with Claude (Anthropic
                           SDK, imported on first use); visionConfigFrom(env)
+    combined-vision.mjs   createCombinedVision(): Google and Claude on the same photo at once
     local-vision.mjs      createLocalVision(): names the item with a vision model in Ollama on
                           this computer (127.0.0.1:11434); localVisionConfigFrom(env)
+    claude-outfits.mjs    createClaudeOutfits(): Rotation AI outfits from item names, kinds and
+                          colors (section 2.2); outfitsConfigFrom(env)
+  lite/                   Rotation Lite, a separate small app (section 2.2)
   css/
     tokens.css            color, type, spacing tokens; light/dark themes
     base.css              element defaults, layout primitives, focus, motion
@@ -104,23 +116,27 @@ closet-advisor/
     data/                 schema.js, colors.js, catalog.js, retailers.js, illustrations.js,
                           catalog-index.js
     engine/               features, matcher, recommend, harmony, explain, parse-request, offers,
-                          affiliate, conversions, duplicates, provenance, web-guess (pure);
-                          image, samples, ocr, reference, eval (browser)
+                          affiliate, conversions, duplicates, provenance, web-guess,
+                          outfit-suggest (pure); image, samples, ocr, reference, eval (browser)
     server/               errors.js, db.js, auth.js, policy.js, records.js, views.js, api.js,
                           catalog-repo.js, seed.js, urlsafety.js, validate-image.js,
                           marketplaces.js, ops/*.js, providers/*.js
     screens/              one file per screen group; index.js lists them (Phase 2)
-  dev/                    gallery.html (every illustration), components.html (component sheet)
+  dev/                    gallery.html (every illustration), components.html (component sheet),
+                          weather.mjs (`npm run weather`, a D09 exercise; not part of the app)
   tests/
     unit/*.test.mjs       `npm test` (node --test, no dependencies; backend-*.test.mjs cover backend/)
     fixtures/scenes.mjs   synthetic product scenes for Node feature and matching tests
     fixtures/web/         fixtureUpstream(): made-up store pages, images and Bing answers
                           (hosts under .fixture.alt) so backend and e2e tests never use the network
-    e2e/*.mjs             Playwright (devDependency) against tests/serve.mjs, and web.mjs against
-                          backend/server.mjs with the fixture upstream
+    e2e/*.mjs             Playwright (devDependency) against tests/serve.mjs, and web.mjs and
+                          lite.mjs against backend/server.mjs with the fixture upstream
     helpers.mjs, serve.mjs
   supabase/               production schema, RLS policies and storage (not run by the prototype)
-  docs/                   PLAN, providers, affiliate, recommendations, marketplaces, evaluation
+  docs/                   PLAN, providers, affiliate, recommendations, marketplaces, evaluation,
+                          production.env.example (the production plan's variables; npm start
+                          never reads it), D08_* and D09_* class reports, decisions/,
+                          feature-cards/
 ```
 
 Rules:
@@ -136,9 +152,12 @@ Rules:
   `js/server/urlsafety.js` and `js/server/validate-image.js` (both dependency-free); nothing in
   `js/` imports `backend/`. The browser reaches it only through same-origin `./api/*` requests
   in `js/server/providers/web.browser.js`.
-- No runtime dependencies except Tesseract.js 7.0.0, which `js/engine/ocr.js` loads lazily from
-  jsDelivr (worker, engine and English data too) only when a label photo is read. Everything
-  works without it. The backend uses only Node's standard library.
+- The browser app has no runtime dependencies except Tesseract.js 7.0.0, which
+  `js/engine/ocr.js` loads lazily from jsDelivr (worker, engine and English data too) only when a
+  label photo is read. Everything works without it. The backend uses Node's standard library
+  plus one package, `@anthropic-ai/sdk` (pinned in `package.json`), which `claude-vision.mjs` and
+  `claude-outfits.mjs` import on first use, so the server and `npm test` run without
+  `npm ci`. Playwright is a dev dependency for the browser tests only.
 - The browser itself contacts no store or search engine, with one exception: thumbnails in
   web result lists and the web save form's preview are hot-linked from the store's or Bing's
   image host (`loading="lazy"`, `referrerpolicy="no-referrer"`, through `safeUrl()`). Saved
@@ -149,17 +168,36 @@ Rules:
 `npm start` runs `backend/server.mjs`. It uses port 8130, or the next free port up to 8139,
 and prints the address (`--port` / `PORT` choose another). It binds to `127.0.0.1`; `HOST` or
 `--host` (for example `0.0.0.0` for a phone on the same Wi-Fi) binds elsewhere, and the bound
-interface addresses are then added to the allowed `Host` values. It loads `closet-advisor/.env`
-when the file exists (`process.loadEnvFile`; a variable already in the environment wins) and
-reads four more variables, all only for photo search: `GOOGLE_VISION_API_KEY`, `ANTHROPIC_API_KEY`,
-the optional `ANTHROPIC_PHOTO_MODEL` (default `claude-opus-5-5`) and `OLLAMA_PHOTO_MODEL`.
-`photoVisionFrom(env)` picks the engine: Google reverse image search when there is a Google key,
-else Claude when there is an Anthropic key, else the local model when `OLLAMA_PHOTO_MODEL` is set,
-else none (Bing visual search). `startAppServer({ port, host, upstream, vision })` returns
-`{ server, port, url, close() }`; tests pass `port: 0`, `upstream: fixtureUpstream()` and, for
-photo search, a `vision` built on a fake SDK or fake fetch.
+interface addresses are then added to the allowed `Host` values; an empty `HOST` means
+`127.0.0.1`. `loadEnvFiles(ENV_FILES)` reads `closet-advisor/.env`, then the `.env` at the
+repository root (the one `cp .env.example .env` makes from the root template), when they exist:
+a variable already in the environment wins, even an empty one; between the files the first
+non-empty value wins; within one file the last line counts. It reads these variables:
 
-**Photo search.** With `ANTHROPIC_API_KEY` set, `POST /api/lens` asks Claude to name the item
+| Variable | Used for |
+| --- | --- |
+| `PORT`, `HOST` (or `--port`, `--host`) | Where to listen (`listenAddressFrom`) |
+| `GOOGLE_VISION_API_KEY` | Photo search: Cloud Vision web detection (`google-vision.mjs`) |
+| `ANTHROPIC_API_KEY` | Photo search with Claude (`claude-vision.mjs`) and Rotation AI outfits (`claude-outfits.mjs`) |
+| `ANTHROPIC_PHOTO_MODEL` | Optional photo model (default `claude-opus-5-5`) |
+| `ANTHROPIC_OUTFIT_MODEL` | Optional outfit model (default `claude-haiku-5-5`) |
+| `OLLAMA_PHOTO_MODEL` | Photo search with a local model, only when neither key is set (`local-vision.mjs`) |
+| `ROTATION_PHOTOS_PER_HOUR` | Hourly cap on photos sent to Google and to Claude, each (`hourlyLimitFrom`: a whole number from 1 to 1000, else 60) |
+| `ROTATION_OUTFITS_PER_HOUR` | Hourly cap on outfit requests (same rule, default 60) |
+| `ROTATION_PUBLIC_URL` | One extra `https://` address the server answers at (`publicAddress`; anything else stops start-up) |
+
+The repository-root `.env.example` is the template for these; `docs/production.env.example`
+holds the unbuilt production plan's variables and is never read. `photoVisionFrom(env)` picks
+the photo engine: with both keys, Google and Claude together (`createCombinedVision`, engine
+`google-claude`); with only a Google key, Google (`google`); with only an Anthropic key, Claude
+(`claude`); else the local model when `OLLAMA_PHOTO_MODEL` is set (`local`); else none (Bing
+visual search, `bing`). `outfitGeneratorFrom(env)` builds the outfit generator when there is an
+Anthropic key. `startAppServer({ port, host, upstream, portFallbacks, vision, outfits,
+publicUrl })` returns `{ server, port, requestedPort, url, close() }`; tests pass `port: 0`,
+`upstream: fixtureUpstream()` and, for photo search and outfits, engines built on a fake SDK or
+fake fetch. `startupMessages()` builds what `npm start` prints, with the configured caps.
+
+**Photo search.** With `ANTHROPIC_API_KEY` set (and no Google key), `POST /api/lens` asks Claude to name the item
 (`backend/claude-vision.mjs`), then runs the same Bing web and Shopping searches as
 `/api/search` for that name; `status.json` says `engines.photo: 'claude'`. One Messages request
 per photo through the official `@anthropic-ai/sdk` (the only runtime dependency, imported on the
@@ -172,7 +210,8 @@ cleaned and capped to a 2 to 200 character query and goes nowhere but Bing's sea
 map to codes by the SDK's error classes (`key`, `rejected`, `rate_limited`, `timeout`,
 `network`, `http_error`, `bad_response`, `sdk_missing`) and to reasons that say what to fix; a
 refusal or `found: false` is `no_match`; an unknown `ANTHROPIC_PHOTO_MODEL` (404) is `model`; a
-connection cut mid-answer is `network`. The server sends at most 60 photos an hour to Claude
+connection cut mid-answer is `network`. The server sends at most 60 photos an hour to Claude by
+default (`ROTATION_PHOTOS_PER_HOUR`; the limit message names the configured number)
 (`local_limit`, the slot taken before the SDK loads), and Claude's name is cached by photo hash
 for 15 minutes apart from the listings: when both Bing searches then fail, the answer is
 `blocked` or `unavailable` (as `/api/search`), is not cached, and a retry asks only Bing. These calls
@@ -182,12 +221,18 @@ never sent to the browser, put in an answer or logged.
 
 **Reverse image search with Google.** With `GOOGLE_VISION_API_KEY` set, `backend/google-vision.mjs`
 sends the photo to Cloud Vision `images:annotate` with `WEB_DETECTION` (the key in the
-`x-goog-api-key` header, never in a URL; at most 60 photos an hour). Its best guess label (else
+`x-goog-api-key` header, never in a URL, through `fetch` to that one fixed address rather than
+`net.mjs`; at most 60 photos an hour by default). Its best guess label (else
 its strongest web entity) becomes the search words, and `pagesWithMatchingImages` become API
 WebResults through `webResults()` (tags stripped from titles, unsafe and search-engine links
 dropped, Google's order kept). `searchPhotoByName` lists those pages before Bing's web results
 (deduplicated, at most 16) and still answers `ok` with them when both Bing searches fail.
-`/api/lens/name` adds `matches` (how many pages show the photo) for the progress steps.
+`/api/lens/name` adds `matches` (how many pages show the photo) for the progress steps. With
+`ANTHROPIC_API_KEY` too, `backend/combined-vision.mjs` (engine `google-claude`) sends the photo
+to both at the same time: Claude's name is the search words and Google's pages lead the results;
+if Claude can't name it, Google's best guess is used; if Google fails, Claude's name still
+searches; only when both fail does the search fail, with Claude's reason. Rotation Lite's exact
+mode is in 2.2.
 
 **Progress while a photo search runs.** `/api/lens/name` names the photo without searching and
 keeps the name under the photo's hash, so the browser provider (`searchImage`) reports
@@ -197,7 +242,7 @@ to the match job as `webProgress` (`webProgressStep` keeps only step, engine, qu
 steps after the search ends are dropped) and clears it with the result. The photo and match screens
 poll the job and draw `webProgressView` (a step-based bar and step list) from `js/ui/web-product.js`.
 
-**Free photo search on this computer.** Without a key but with `OLLAMA_PHOTO_MODEL` set,
+**Free photo search on this computer.** Without either key but with `OLLAMA_PHOTO_MODEL` set,
 `/api/lens` asks a vision model in Ollama on the same computer (`backend/local-vision.mjs`) and
 `status.json` says `engines.photo: 'local'`; the Bing searches after it are the same. One
 `POST http://127.0.0.1:11434/api/chat` per photo, a fixed loopback address that no person or
@@ -213,29 +258,33 @@ per photo here, too long for the 40 s browser wait. `npm start` loads the model 
 The photo goes to no online service; only the name reaches Bing. There is no hourly cap: the
 model costs nothing per photo.
 
-Without either, `/api/lens` uses Bing visual search (`engines.photo: 'bing'`). As checked on
+With none of them, `/api/lens` uses Bing visual search (`engines.photo: 'bing'`). As checked on
 2026-11-05 and again on 2026-11-12, Bing's image-upload session page has replaced the supported
 signed token with a browser-verification flow. The adapter returns `unavailable` with a specific
-reason before uploading (it names `OLLAMA_PHOTO_MODEL` and `ANTHROPIC_API_KEY`), and the UI offers **Open Bing Visual Search** plus
+reason before uploading (it names `GOOGLE_VISION_API_KEY`, `ANTHROPIC_API_KEY` and `OLLAMA_PHOTO_MODEL`), and the UI offers **Open Bing Visual Search** plus
 manual labeling. This is distinct from `no_match`, a temporary network failure, or an HTTP block:
 it does not put ordinary text search on a cooldown. The signed-token path remains covered by
 fixtures; those tests do not establish current live availability.
 
 **Static files.** Only `/`, `index.html`, `manifest.webmanifest`, `sw.js` and the folders `css/`,
-`js/`, `fonts/`, `icons/` and `dev/` are served; everything else (`backend/`, `tests/`, `docs/`,
+`js/`, `fonts/`, `icons/`, `dev/` and `lite/` are served (`/lite/` maps to `lite/index.html`, and
+`/lite` redirects to it); everything else (`backend/`, `tests/`, `docs/`,
 `supabase/`, `node_modules/`, dotfiles, `.env*`) is 404. Encoded slashes, dot segments and
 symlinks leading outside the folder are refused. Every response is `Cache-Control: no-store`.
 
 **How the browser knows.** `providers.web.status()` reads `./api/status.json` once per page
 load. The committed file says `{ "live": false }`; the local server answers that path with
-`{ "live": true, "version": 1, "engines": { "lookup": "page", "search": "bing", "photo": "claude" | "bing" } }`;
-`status()` and the `webStatus` op pass `photoEngine` on, and the photo screens use it to say
-where the photo will go before anything is sent (`photoEngineCopy` in `js/ui/web-product.js`).
-Starting the server after the page loaded needs a reload.
+`{ "live": true, "version": 1, "engines": { "lookup": "page", "search": "bing", "photo": "google-claude" | "google" | "claude" | "local" | "bing", "outfits": "claude" | null } }`
+(with no keys: `"photo": "bing", "outfits": null`); `status()` and the `webStatus` op pass
+`photoEngine` (and Rotation Lite's `outfitEngine`) on, and the photo screens use it to say
+where the photo will go before anything is sent (`photoEngineCopy` in `js/ui/web-product.js`,
+`PHOTO_SENDS` in `lite/js/screens/add.js`). Starting the server after the page loaded needs a
+reload.
 
 **HTTP API.** Every `/api/*` request except `GET /api/status.json` must be a `POST` with
 `X-Rotation: 1`, a `Host` this server answers to (`127.0.0.1:<port>`, `localhost:<port>`, plus
-the bound address), no `Origin` or `http://<Host>`, and not `Sec-Fetch-Site: cross-site`;
+the bound address, plus the host of `ROTATION_PUBLIC_URL` when it is set), no `Origin`, or
+`http://<Host>`, or the `ROTATION_PUBLIC_URL` origin, and not `Sec-Fetch-Site: cross-site`;
 otherwise `403 { status: 'forbidden', reason }`. `OPTIONS` gets 405 and there are no CORS
 headers anywhere, so another site's page can neither send the custom header nor read an
 answer, and DNS rebinding fails the `Host` check. JSON bodies are at most 16 KB, photos 6 MB.
@@ -247,7 +296,9 @@ Every `reason` is a full sentence that can be shown. Expected outcomes are HTTP 
 | `GET /api/status.json` | none | `{ live: true, version: 1, engines }` |
 | `POST /api/lookup` | `{ url }` | `{ status: 'found', page: Page }` \| `{ status: 'not_product', host, reason, page: Page \| null }` (fetched, not a single product; a 404 or 410 page is `not_product` with `page: null`) \| `{ status: 'blocked', host, reason }` \| `{ status: 'invalid_url', code, reason }` \| `{ status: 'unavailable', host, reason }` (DNS, timeout, 5xx, too large, not HTML) |
 | `POST /api/search` | `{ query }` (2 to 200 characters) | `{ status: 'ok', engine: 'bing', query, shopping: [Listing], results: [WebResult] }` \| `{ status: 'blocked' \| 'unavailable' \| 'invalid', reason }`; `ok` when either Bing page answered |
-| `POST /api/lens` | raw JPEG, PNG or WebP (type sniffed from the bytes) | `{ status: 'ok', engine: 'claude' \| 'bing', query /* what Claude or Bing recognized */, shopping, results }` \| `{ status: 'no_match', reason }` \| `blocked` \| `unavailable` \| `invalid` with `reason` |
+| `POST /api/lens` | raw JPEG, PNG or WebP (type sniffed from the bytes); header `X-Rotation-Photo-Engine` (the engine the page told the person about; a mismatch is 409 and nothing is sent); optional `X-Rotation-Photo-Mode: exact` (Rotation Lite, 2.2) | `{ status: 'ok', engine: 'google-claude' \| 'google' \| 'claude' \| 'local' \| 'bing', mode?: 'exact' \| 'similar' /* exact mode only */, query /* the words searched, or what Bing recognized */, shopping, results }` \| `{ status: 'no_match', reason }` \| `blocked` \| `unavailable` \| `invalid` with `reason` |
+| `POST /api/lens/name` (only with a photo engine; 404 for Bing visual search) | as `/api/lens` | `{ status: 'named', engine, query, matches? /* Google: how many pages show the photo */ }`, or the same failures as `/api/lens`; the name is kept under the photo's hash so the `/api/lens` call that follows doesn't send the photo to the engine again |
+| `POST /api/outfits` (only with `ANTHROPIC_API_KEY`; 404 otherwise) | `{ items: [{ id, name, kind, color }] /* 2 to 200 */, count? }` | `{ status: 'ok', engine: 'claude', outfits: [{ name, itemIds, why }] }` \| `{ status: 'no_match' \| 'invalid' \| 'unavailable', reason }` (2.2) |
 | `POST /api/image` | `{ url }` | 200 with the image bytes (JPEG, PNG, WebP, GIF or AVIF, sniffed), `Content-Type` and `X-Final-Url`; or `{ status: 'invalid_url' \| 'blocked' \| 'unsupported' \| 'unavailable', reason }` with 400, 415, 502 or 504 |
 
 ```js
@@ -272,11 +323,13 @@ currency's real digits; anything unknown is `null`. Bing details are in
 `docs/providers.md` (Bing visual search, web search and Shopping).
 
 **Network rules** (non-negotiable; `backend/net.mjs` enforces them for every outbound request
-to a store or Bing; the Anthropic API calls above go through the official SDK instead):
+to a store or Bing; the Anthropic API calls above go through the official SDK instead, the
+Cloud Vision call goes to its one fixed address with `fetch`, and Ollama is on loopback):
 
 - **Honest client.** User-Agent `Mozilla/5.0 (compatible; RotationLookup/0.1; educational
-  prototype)`. No headless browser, no stealth or spoofed fingerprint, no CAPTCHA handling. Google
-  is never contacted.
+  prototype)`. No headless browser, no stealth or spoofed fingerprint, no CAPTCHA handling.
+  Google Lens and Google Search are never contacted; Google is called only through Cloud
+  Vision, as described under **Reverse image search with Google**.
 - **No circumvention.** A 401, 403 or 429, or a CAPTCHA, bot-check, Akamai, Cloudflare,
   PerimeterX or DataDome block page or a waiting room (any status) is `blocked`. Nothing is
   retried, and that site (`www.` ignored) goes on a 30-minute cooldown: later requests return
@@ -296,14 +349,19 @@ to a store or Bing; the Anthropic API calls above go through the official SDK in
 
 **Privacy.** The server stores nothing on disk and has no accounts. A photo sent to
 `/api/lens` lives in memory for that request only; the lens answer is cached for 15 minutes
-under a SHA-256 of the bytes, never the bytes. The browser sends the photo only from
-`searchWebForPhoto`, which runs only when the person presses "Search online for this item" on
-the photo preview or "Search online stores" / "Search again" on the results screen, beside
-the line saying where it goes (`photoEngineCopy`: Anthropic's Claude or Microsoft Bing, from
-`status.json`). The request carries `X-Rotation-Photo-Engine` with the engine that line named,
-and the server answers 409 without sending the photo anywhere when its engine differs (a page
-opened before `npm start` was restarted with or without a key). It sends the 768 px processing
-copy (already re-encoded without EXIF or GPS), rotated as the person rotated it. Metrics carry
+under a SHA-256 of the bytes, never the bytes. In the full app the browser sends the photo only
+from `searchWebForPhoto`, which runs only when the person presses "Search online for this item"
+on the photo preview or "Search online stores" / "Search again" on the results screen, beside
+the line saying where it goes (`photoEngineCopy`: Google Cloud Vision, Google and Claude,
+Anthropic's Claude, the vision model on the computer running the server, or Microsoft Bing,
+from `status.json`). In Rotation Lite it is sent only from `lite/js/screens/add.js` through
+`webProvider.searchImage`, when the person presses **Label it with Rotation AI**, beside the
+`PHOTO_SENDS` line for the engine (Lite offers no photo search with Bing visual search). The
+request carries `X-Rotation-Photo-Engine` with the engine that line named, and the server answers
+409 without sending the photo anywhere when its engine differs (a page opened before `npm start`
+was restarted with a different engine). It sends the 768 px processing copy (already re-encoded
+without EXIF or GPS), rotated as the person rotated it. `POST /api/outfits` receives only item
+ids, names, kinds and colors, sent when the person presses **Make outfits for me**. Metrics carry
 statuses and counts, never URLs, hosts, queries or user ids.
 
 ### 2.2 Rotation Lite (`lite/`)
@@ -349,15 +407,20 @@ catalog, recommendations, wishlist or offers.
   Structured output (`OUTFITS_SCHEMA`, effort low, no server-side fallback: Haiku has none);
   `checkOutfitItems` validates what is sent (2-200 items) and `outfitsFrom` keeps only outfits of
   2-6 sent ids with no two of one kind (accessories aside) and no repeats. 60 requests per rolling
-  hour. `status.json` reports `engines.outfits` (`'claude'` or `null`); `webProvider.status()`
+  hour by default (`ROTATION_OUTFITS_PER_HOUR`, 1 to 1000). The SDK is imported on the first
+  request, so the server starts without `npm ci` and a missing SDK is the `sdk_missing` answer.
+  Without `ANTHROPIC_API_KEY` there is no `/api/outfits` route (404).
+  `status.json` reports `engines.outfits` (`'claude'` or `null`); `webProvider.status()`
   returns it as `outfitEngine` and `webProvider.suggestOutfits()` posts. Lite's Outfits tab
   (`wireIdeas` in `lite/js/screens/outfits.js`) shows the panel only then, keeps the latest ideas
   while the app is open, and saves one with `saveOutfit` after `checkOutfit`.
 - **Rotation AI (exact mode):** with a `google` or `google-claude` engine, Lite calls
   `webProvider.searchImage({ exact: true })`, which sends `X-Rotation-Photo-Mode: exact` to
   `/api/lens`. `searchPhotoByName` (`backend/routes.mjs`) then answers with Google web
-  detection's own pages only (`mode: 'exact'`, no Bing search for the name; `no_match` when
-  there are none). Each page carries `match` (`exact`: the same image; `partial`) and `imageUrl`,
+  detection's own pages only (`mode: 'exact'`, no Bing search for the name). When Google found no
+  page (or didn't answer), it searches Bing for the name as usual and marks the answer
+  `mode: 'similar'`, and Lite says these aren't exact matches ("No exact match online").
+  Each page carries `match` (`exact`: the same image; `partial`) and `imageUrl`,
   the matching picture on it (`pagesOf` in `backend/google-vision.mjs`, exact matches first).
   The name (Claude's, or Google's best guess) still fills in the form. A used match's picture
   can be kept instead of the photo: it is downloaded through `/api/image` like a search result's
@@ -365,7 +428,11 @@ catalog, recommendations, wishlist or offers.
   app, `/api/lens` searches Bing for the name as before.
 - **Server:** `backend/server.mjs` serves `lite/` from its allowlist, maps `/lite/` to
   `lite/index.html` and redirects `/lite` to `/lite/` (308).
-- **Tests:** `tests/e2e/lite.mjs` (part of `npm run test:e2e`).
+- **Tests:** `tests/unit/lite.test.mjs` (the rules in `model.js`, the example outfit, and the
+  server serving `lite/`) in `npm test`; `tests/e2e/lite.mjs` (part of `npm run test:e2e`) for
+  every screen, with fake Claude, Google-and-Claude and outfit engines on the fixture upstream.
+  The server's side of Rotation AI is in `backend-server.test.mjs`,
+  `backend-google-vision.test.mjs` and `backend-claude-outfits.test.mjs` (section 8).
 
 ## 3. Conventions
 
@@ -673,7 +740,8 @@ matchJob {
 
 JobWeb {
   status: 'ok' | 'no_match' | 'not_connected' | 'blocked' | 'unavailable',
-  engine: 'claude' | 'bing' | null, query: string | null,   // who named it, and the name
+  engine: 'google-claude' | 'google' | 'claude' | 'local' | 'bing' | null,
+  query: string | null,                          // who looked at the photo, and the words searched
   shopping: [Listing & { draft: WebDraft }],     // Listing and WebResult: section 2.1
   results: [WebResult],                          // pages to read with lookupProductPage
   reason: string | null, searchedAt: ISO
@@ -790,7 +858,7 @@ export const ops = {
 | `ops/matching.js` | `createMatchJob` (catalog or online mode), `getMatchJob`, `addMatchEvidence`, `retryMatchJob`, `rejectMatch`, `searchWebForPhoto`, `confirmMatch` |
 | `ops/inventory.js` | `listOwned`, `getOwned`, `createOwned`, `updateOwned`, `archiveOwned`, `restoreOwned`, `deleteOwned`, `setDisplayImage`, `correctMatch`, `reportCatalogIssue`, `checkDuplicates` |
 | `ops/wishlist.js` | `listWishlist`, `getWishlistItem`, `createWishlist`, `updateWishlist`, `removeWishlist`, `markPurchased` |
-| `ops/outfits.js` | `listOutfits`, `getOutfit`, `createOutfit`, `updateOutfit`, `deleteOutfit` |
+| `ops/outfits.js` | `listOutfits`, `getOutfit`, `createOutfit`, `updateOutfit`, `deleteOutfit`, `suggestOutfits` |
 | `ops/recs.js` | `recommend`, `helpMeChoose`, `giveFeedback`, `listFeedback`, `removeFeedback`, `parseRequest` |
 | `ops/offers.js` | `getOffers`, `createClick`, `importFromUrl` |
 | `ops/marketplaces.js` | `listMarketplaces`, `searchMarketplaces`, `importMarketplaceLink` |
@@ -844,6 +912,14 @@ OutfitView {               // ops/outfits.js; owner-only, like the items in it
   items: [OwnedView],      // archived items included (archivedAt set)
   itemCount: number,
   incomplete: boolean      // fewer than 2 items left after deletions
+}
+
+OutfitSuggestions {        // ops/outfits.js suggestOutfits; read-only, nothing stored
+  suggestions: [{ key, name /* unique among the person's outfit names */, itemIds: [id],
+                  items: [OwnedView], reasons: [string] }],
+  missing: ('top'|'bottom'|'feet')[],
+  emptyReason: null | 'missing' | 'all_saved' | 'no_pairs',
+  leftOut: { noType: number, noColors: number }   // items skipped for lack of a type or colors
 }
 
 DisplayImage {
@@ -997,6 +1073,7 @@ missing ones (`not_found`).
 - `createOutfit({ name, itemIds, notes?, idempotencyKey })` → `OutfitView`
 - `updateOutfit({ outfitId, patch: { name?, itemIds?, notes? } })` → `OutfitView`. Only the given fields are checked and changed; keeping its own name, or changing only its capitals, is allowed; saving without a change leaves the record as it was. An empty patch is `invalid` ("Choose what to change.").
 - `deleteOutfit({ outfitId })` → `{ ok: true }`; the items stay
+- `suggestOutfits({})` → `OutfitSuggestions` (5.2): combinations of the person's own active items from `js/engine/outfit-suggest.js`, never catalog fill-ins; combinations already saved as an outfit are left out. Read-only: nothing is stored, audited or measured; saving goes through `createOutfit`. The Outfits screen shows them under "Suggested for you"
 - Errors are `invalid` with `fields.name` ("Enter a name for this outfit", "Use 60 characters or fewer", "You already have an outfit with this name"), `fields.itemIds` ("Choose at least two items", "Choose up to 12 items", "Choose items from your collection") or `fields.notes`. An item id that isn't one of the person's items, whether deleted, made up or someone else's, gets one answer: `fields.itemIds` "Choose again: some of these items are no longer in your collection", with `details.missingItemIds` echoing those ids. This is a deliberate exception to `not_found`, so the form can mark the field and drop the rows; it reveals nothing, since only the caller's own ids come back and every kind of id gets the same answer. Audit rows carry counts and field names, never the name or notes; the one metric is `outfit_created { items }`.
 
 **Recommendations** (`user`; `recommend` and `helpMeChoose` are rate-limited `recs`)
@@ -1076,6 +1153,7 @@ missing ones (`not_found`).
 | `duplicates.js` | `findDuplicates(items, candidate) -> items[]` |
 | `provenance.js` | `resolveDisplayImage(item, catalog, now, catalogUrl) -> DisplayImage` (including `'web'`, 5.2), `catalogImageFor`, `imagePermitted` |
 | `web-guess.js` | `draftFromWeb({ page?, listing?, result?, query?, via, now, category? }) -> WebDraft \| null`, `guessCategory(text)`, `guessType(category, text)`, `guessColors(text)` (only `COLORS` names, max 4), `guessBrand({ title, brand, host })`. Guesses from words only; never a size, condition or catalog id |
+| `outfit-suggest.js` | `suggestOutfits({ catalog, owned, saved?, limit? }) -> { suggestions: [{ key, name, itemIds, reasons, score }], missing, emptyReason, leftOut }`, `OUTFIT_PARTS` (`top`, `outer`, `bottom`, `feet`, `wrist`), `SUGGEST_RULES`. A top (or a jacket standing in for one), bottoms and shoes that pair by color (`harmony.js`), an optional jacket layer and at most one watch; clashing combinations and ones already saved are dropped; reasons come only from computed relations and catalog style tags. No AI model |
 
 Server-side glue that other code reuses: `analyzeAndMatch({ providers, index, blob, crop?, category?, texts?, productUrl?, link?, simulation? })` in `ops/matching.js` is the one analysis path for match jobs and the evaluation.
 
@@ -1444,18 +1522,62 @@ Tokens in `css/tokens.css`, classes in `css/components.css`:
     a running job), saving with `source: 'web'` (manual identity, evidence, `sourceUrl`,
     display `'web'`, `photos.webId`), `confirmMatch` with `web`, `markPurchased`, and delete,
     export and stylist redaction of store images.
+  - `outfit-suggest`: `js/engine/outfit-suggest.js` on Alex's demo closet and made-up closets.
+    Test IDs:
+    - E1: Alex's demo closet gives one outfit, with the jacket standing in for a top.
+    - E2: a closet missing a part says which part.
+    - E3: a fuller closet gives distinct head-to-toe outfits, never a strap or an archived item.
+    - E4: a jacket is a layer over a top, and stands in for one only when there is no top.
+    - E5: clashing or unpaired combinations are left out, and so are items without a type or
+      colors.
+    - E6: at most one watch, and only one that clashes with nothing.
+    - E7: a saved outfit with every clothing and shoe piece hides the suggestion; copies of one
+      catalog version count as one.
+    - E8: missing parts and left-out counts when items have no type or no colors.
+    - E9: the variety cap and limits, and a big closet stays fast and bounded.
+    - E10: the result does not depend on the order items come in.
+    - E11: `outfitPart` maps categories and types (keys or labels) to outfit parts.
+    - E12: every name and reason reads as a sentence; the rules are fixed.
+    The `suggestOutfits` op is covered in `outfits` as A1-A7 (own items only, a taken name gets
+    a number, another person's items never used, stylists and admins refused, archived items,
+    nothing written, items with no type counted as left out).
+  - `photo-search`: online photo jobs skip catalog analysis and search only on an explicit call;
+    mode, ownership and store-image checks; a no-match becoming an editable label without an
+    invented brand; progress steps on the job; Google as a reported photo engine.
+  - `sample-items`: demo shoppers start empty unless `config.sampleItems` (`?samples`) is on,
+    and a demo reset follows the same setting.
+  - `lite`: Rotation Lite's pure rules (`lite/js/model.js`: kinds, item and outfit checks, store
+    links, drafts, `formFromLabel`), the example Demo fit (valid records, pictures on disk and
+    served, credits, removal) and the server serving `lite/`.
   - `backend-claude-vision`: Claude photo identification against a fake SDK module: the request
     (model, base64 image, JSON schema, effort, fallbacks, timeout; the key only in the client),
     query building and cleaning, no_match and unreadable answers, every SDK error class, a
     missing SDK, the hourly cap and a short deadline, and `visionConfigFrom`.
+  - `backend-google-vision`: Cloud Vision web detection against a fake fetch: the key only in a
+    header, best guess and matching pages, the strongest web entity as a fallback, every failure
+    code, the hourly cap and a short deadline, and `googleVisionConfigFrom`.
+  - `backend-local-vision`: the Ollama engine against a fake fetch: the request, placeholder
+    brands, no_match, every failure code, `warm()` and `localVisionConfigFrom`.
+  - `backend-claude-outfits`: Rotation AI outfits against a fake SDK: only ids, names, kinds and
+    colors are sent with a JSON-schema answer; made-up ids, repeats, two of a kind and one-item
+    outfits are dropped; the items sent are checked (2 to 200); failure codes and the hourly cap.
+  - `backend-startup`: `npm start`'s run path: which `.env` files it reads and which one wins,
+    where it listens (an empty `HOST` is `127.0.0.1`), what it prints, and that a reached hourly
+    cap names the configured number, with real temporary files and fake engines.
+  - `ui-states`: shared UI edge cases in the full app: form text limits match what the in-tab
+    server keeps, and pages for a missing record offer a way back.
   - `backend-net`, `backend-extract`, `backend-bing`, `backend-server`: the backend on
     synthetic pages through a fake transport: SSRF refusals (private and metadata addresses,
     private DNS answers, redirects), block detection and cooldowns, spacing, caching and
     in-flight sharing, byte and type limits, the extractor's precedence and money rules, the
     Bing parsers (free listings only), the static allowlist and traversal, `status.json`, and
-    the `POST` / `X-Rotation` / `Host` / `Origin` / `Sec-Fetch-Site` checks.
-- The unit tests never use the network: the browser `web` provider is replaced by
-  `notConnectedWeb` or `fakeWebProvider`, and backend tests use a fake transport.
+    the `POST` / `X-Rotation` / `Host` / `Origin` / `Sec-Fetch-Site` checks. `backend-server`
+    also covers each photo engine through `/api/lens` and `/api/lens/name` (Claude, the local
+    model, Google, Google and Claude together, Lite's exact mode), `/api/outfits`, the engine
+    choice, `ROTATION_PUBLIC_URL`, the hourly-cap variables, the port fallback and LAN binding.
+- The unit tests never use the network, a key, Ollama or an installed package: the browser
+  `web` provider is replaced by `notConnectedWeb` or `fakeWebProvider`, backend tests use a fake
+  transport, and the photo and outfit engines get a fake SDK module or a fake `fetch`.
 - `tests/fixtures/scenes.mjs` draws product-like scenes (studio references and photo-like
   scenes) so the real feature extractor and matcher run in Node.
 - `tests/fixtures/web/upstream.mjs` exports `fixtureUpstream()`: a real `createUpstream()`
@@ -1463,7 +1585,9 @@ Tokens in `css/tokens.css`, classes in `css/components.css`:
   `.fixture.alt`, resolving to a fake public address; the full list is in its header). URL
   checks, redirects, block detection and caching run as they do live. No real store or Bing
   page is copied into the repo.
-- `npm run test:e2e` runs `tests/e2e/run.mjs`: `smoke.mjs` (every route as each role, no console
+- `npm run test:e2e` needs `npm ci` and Playwright's Chromium (`npx playwright install
+  chromium`, once per computer). It runs `tests/e2e/run.mjs`, which runs seven suites in order:
+  `smoke.mjs` (every route as each role, no console
   errors or failed requests) and `photo.mjs` (every sample photo through upload, on-device
   analysis and matching with expected outcomes, then a confirm with a typed reference, clean-up
   and display switch), then `web.mjs`: `startAppServer({ port: 0, upstream: fixtureUpstream() })`
@@ -1472,7 +1596,12 @@ Tokens in `css/tokens.css`, classes in `css/components.css`:
   falling back to its link text, and the not-connected state on the static server. It fails on
   any request that would leave the machine, and checks nothing reaches `/api/lens` before the
   tap. `-- --ocr` also reads a label photo with Tesseract.js (needs a connection to jsDelivr;
-  the only test that uses the network). `inventory.mjs` signs up new accounts and drives the
+  the only test that uses the network). `photo-search.mjs` drives an uploaded photo through one
+  explicit search to a saved item, **Label it myself** and editing, manual entry without a
+  search, cancellation and the offline state, and checks the progress steps and what the page
+  says about where the photo goes for Claude, Google and the local model, against scripted
+  local answers.
+  `inventory.mjs` signs up new accounts and drives the
   closet inventory's eight D08 checks through the screens at 390 px (light) with reloads: the
   empty state, adding by hand, the Category row, editing without a duplicate, blank names,
   cancelled edits and deletes, deleting one item only, and one press of Back after Save or
@@ -1485,7 +1614,12 @@ Tokens in `css/tokens.css`, classes in `css/components.css`:
   signed-out bookmark, a broken `%` escape, two tabs, archived and deleted items, a big closet,
   Back with a dialog open, keyboard only), export and demo reset, a desktop dark-theme pass and
   a version 1 database upgrading to 2; it fails on clipped content as well as page scroll, and
-  on any request that would leave the machine. Helpers for new browser tests: `tests/e2e/helpers.mjs`
+  on any request that would leave the machine. `lite.mjs` drives Rotation Lite at 360 px against
+  `backend/server.mjs` with the fixture upstream (2.2): the three tabs, adding by photo and by
+  online search, reloads, a blocked store, editing, the kind filter, outfits, deleting, Delete
+  everything, the not-connected state, the Demo fit, and Rotation AI labeling, exact matches and
+  outfit ideas (with the ✕) on fake engines; it fails on any request for a host other than the
+  local servers and fixture stores. Helpers for new browser tests: `tests/e2e/helpers.mjs`
   (`openApp`, `signInAs`, `go`, `callApi`, `hasHorizontalScroll`).
 - `npm run eval` runs the synthetic evaluation in headless Chromium and writes
   `docs/evaluation.md`.
