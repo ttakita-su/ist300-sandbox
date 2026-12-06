@@ -1,5 +1,7 @@
 # Free Bet Blackjack Strategy Trainer — Lab 3 Backlog
 
+> **Status (2026-12-05):** the Free Bet trainer was finished, and my capstone moved to Rotation on 2026-10-15 ([decision 002](decisions/002-capstone-moves-to-rotation.md)). The capstone's current backlog is [backlog.md](backlog.md). This file is kept as it was.
+
 **Course:** IST300 — Prompts to Products
 **Lab:** Lab 3 — User Stories
 **Date:** Sep 17, 2026

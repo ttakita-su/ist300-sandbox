@@ -6,7 +6,7 @@
 | --- | --- |
 | **Product** | Free Bet Blackjack Strategy Trainer |
 | **Document owner** | Tomoyoshi |
-| **Status** | Draft for review |
+| **Status** | V1 finished. My capstone moved to Rotation on 15 October 2026 ([decision 002](docs/decisions/002-capstone-moves-to-rotation.md)); its backlog is [docs/backlog.md](docs/backlog.md) |
 | **Last updated** | 6 October 2026 |
 | **Target release** | V1, December 2026 |
 
