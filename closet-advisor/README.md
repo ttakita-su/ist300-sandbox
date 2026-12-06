@@ -183,7 +183,7 @@ commit.
 | `ANTHROPIC_API_KEY` | Claude names the item in a photo, and Rotation Lite's **Make outfits for me** appears. Needs `npm ci` | The [Claude Console](https://platform.claude.com/), API keys, with billing set up ([steps](#turning-on-photo-search-with-claude)) |
 | `GOOGLE_VISION_API_KEY` | Reverse image search for photos; with `ANTHROPIC_API_KEY` too, both run | The Google Cloud console, with the Cloud Vision API on and billing set up ([steps](#reverse-image-search-with-google)) |
 | `OLLAMA_PHOTO_MODEL` | Free photo naming on this computer, used only when neither key is set | A model name such as `qwen3-vl:8b-instruct` ([steps](#free-photo-search-on-this-computer)); not a secret |
-| `ANTHROPIC_PHOTO_MODEL` | Optional: the Claude model for photos (default `claude-opus-5-5`) | A model id, for example `claude-haiku-5-5` |
+| `ANTHROPIC_PHOTO_MODEL` | Optional: the Claude model for photos (default `claude-haiku-5-5`) | A model id, for example `claude-opus-5-5` |
 | `ANTHROPIC_OUTFIT_MODEL` | Optional: the Claude model for Rotation AI outfits (default `claude-haiku-5-5`) | A model id |
 | `ROTATION_PHOTOS_PER_HOUR` | Optional: how many photos the server sends to Google, and to Claude, per hour at most: a whole number from 1 to 1000; anything else means the default, 60 | Your choice |
 | `ROTATION_OUTFITS_PER_HOUR` | Optional: how many Rotation AI outfit requests per hour at most, 1 to 1000 (default 60) | Your choice |
@@ -263,7 +263,7 @@ SDK:
    dotfiles; don't serve the repository with a plain static server on your network (see demo
    mode above).
 3. Restart `npm start`. Without a Google key it prints `Photo search is on: photos go to Claude
-   (claude-opus-5-5) ...`, and with the key it also prints `Rotation AI outfits are on: ...`.
+   (claude-haiku-5-5) ...`, and with the key it also prints `Rotation AI outfits are on: ...`.
 
 The key stays on your computer and goes only to Anthropic, inside the server's requests; it
 never reaches the browser. Optional: `ANTHROPIC_PHOTO_MODEL` picks another Claude model for

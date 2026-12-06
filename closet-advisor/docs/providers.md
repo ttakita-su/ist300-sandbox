@@ -308,7 +308,7 @@ becomes `identifier_supported` only after the server checks it against the catal
 **What the prototype does with it (since 2026-11-05).** Photo search in the local server
 (`backend/claude-vision.mjs`) sends the 768 px photo to the Messages API through the official
 `@anthropic-ai/sdk` (pinned 1.1.0), with the key from `ANTHROPIC_API_KEY` in `.env`. One request
-per photo: model `claude-opus-5-5` (or `ANTHROPIC_PHOTO_MODEL`), effort `low`, a JSON-schema
+per photo: model `claude-haiku-5-5` (or `ANTHROPIC_PHOTO_MODEL`; the default was `claude-opus-5-5` until 2026-12-06), effort `low`, a JSON-schema
 answer (`found`, `brand`, `name`, `color`, `kind`, `search`) and `fallbacks: "default"`. The
 answer only becomes words for Bing's search box and a suggested name; the person still picks a
 listing and checks it, and the saved item stays a custom item with manual identity. Our own

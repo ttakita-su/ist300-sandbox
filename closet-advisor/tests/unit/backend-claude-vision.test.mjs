@@ -52,7 +52,7 @@ test('sends the photo once to Claude with a JSON-schema answer, and returns its 
   assert.deepEqual(sdk.clients, [{ apiKey: KEY, maxRetries: 0 }], 'the key goes to the SDK client and nowhere else; the SDK never retries past the deadline');
   const { body, options } = sdk.requests[0];
   assert.equal(body.model, PHOTO_MODEL);
-  assert.equal(PHOTO_MODEL, 'claude-opus-5-5');
+  assert.equal(PHOTO_MODEL, 'claude-haiku-5-5');
   assert.deepEqual(body.betas, ['server-side-fallback-2026-07-01']);
   assert.equal(body.fallbacks, 'default');
   assert.equal(body.output_config.effort, 'low');

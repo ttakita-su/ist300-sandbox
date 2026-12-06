@@ -179,7 +179,7 @@ non-empty value wins; within one file the last line counts. It reads these varia
 | `PORT`, `HOST` (or `--port`, `--host`) | Where to listen (`listenAddressFrom`) |
 | `GOOGLE_VISION_API_KEY` | Photo search: Cloud Vision web detection (`google-vision.mjs`) |
 | `ANTHROPIC_API_KEY` | Photo search with Claude (`claude-vision.mjs`) and Rotation AI outfits (`claude-outfits.mjs`) |
-| `ANTHROPIC_PHOTO_MODEL` | Optional photo model (default `claude-opus-5-5`) |
+| `ANTHROPIC_PHOTO_MODEL` | Optional photo model (default `claude-haiku-5-5`) |
 | `ANTHROPIC_OUTFIT_MODEL` | Optional outfit model (default `claude-haiku-5-5`) |
 | `OLLAMA_PHOTO_MODEL` | Photo search with a local model, only when neither key is set (`local-vision.mjs`) |
 | `ROTATION_PHOTOS_PER_HOUR` | Hourly cap on photos sent to Google and to Claude, each (`hourlyLimitFrom`: a whole number from 1 to 1000, else 60) |

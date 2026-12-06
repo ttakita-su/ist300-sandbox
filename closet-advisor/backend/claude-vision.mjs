@@ -10,7 +10,7 @@
 import { cleanQuery } from './bing.mjs';
 
 /** The model used unless ANTHROPIC_PHOTO_MODEL names another. */
-export const PHOTO_MODEL = 'claude-opus-5-5';
+export const PHOTO_MODEL = 'claude-haiku-5-5';
 /** Photos sent to Claude per rolling hour, at most: a guard on what the key can spend. */
 export const PHOTOS_PER_HOUR = 60;
 
